@@ -208,6 +208,37 @@ test('localizes active BOLA report details', () => {
   )
 })
 
+test('keeps technical finding names in English', () => {
+  assert.equal(
+    localizeReportText('No rate limit detected in tested burst'),
+    'No rate limit detected in tested burst',
+  )
+  assert.equal(
+    localizeReportText('Missing JWT'),
+    'Missing JWT',
+  )
+  assert.equal(
+    localizeReportText('Invalid JWT signature accepted'),
+    'Invalid JWT signature accepted',
+  )
+  assert.equal(
+    localizeReportText('Unauthenticated access to a resource'),
+    'Missing JWT',
+  )
+  assert.equal(
+    localizeReportText('Protected data returned for an invalid-token probe'),
+    'Invalid JWT signature accepted',
+  )
+  assert.equal(
+    localizeReportText('Confirmed Broken Object Level Authorization (BOLA)'),
+    'Confirmed Broken Object Level Authorization (BOLA)',
+  )
+  assert.equal(
+    localizeReportText('Direct service access bypasses Gateway control'),
+    'Direct service access bypasses Gateway control',
+  )
+})
+
 test('redacts sensitive values and embedded credentials without dropping safe report details', () => {
   const safe = sanitizeReportData({
     findings: [{

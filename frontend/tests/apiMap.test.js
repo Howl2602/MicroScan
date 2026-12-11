@@ -330,6 +330,83 @@ test('Rate-limit finding uses its own scope and localizes the evidence', async (
     logLevel: 'silent',
   })
 
+  test('Finding group collapse closes its selected detail', async () => {
+    const server = await createServer({
+      configFile: fileURLToPath(new URL('../vite.config.js', import.meta.url)),
+      server: { middlewareMode: true },
+      appType: 'custom',
+      logLevel: 'silent',
+    })
+
+    try {
+      const { FindingGroups } = await server.ssrLoadModule('/src/App.jsx')
+      let collapsedName = null
+      const tree = FindingGroups({
+        findings: [{
+          name: 'Direct service access bypasses Gateway control',
+          method: 'GET',
+          endpoint: '/api/inventory',
+          status: 'confirmed',
+          test_case: 'gateway_bypass',
+        }],
+        selectedFinding: {
+          name: 'Direct service access bypasses Gateway control',
+          method: 'GET',
+          endpoint: '/api/inventory',
+          test_case: 'gateway_bypass',
+        },
+        onSelect: () => {},
+        onCollapse: (name) => { collapsedName = name },
+      })
+      const details = tree.props.children[0]
+      details.props.onToggle({ currentTarget: { open: false } })
+      assert.equal(collapsedName, 'Direct service access bypasses Gateway control')
+    } finally {
+      await server.close()
+    }
+  })
+
+  test('Opening another finding group closes the previous group', async () => {
+    const server = await createServer({
+      configFile: fileURLToPath(new URL('../vite.config.js', import.meta.url)),
+      server: { middlewareMode: true },
+      appType: 'custom',
+      logLevel: 'silent',
+    })
+
+    try {
+      const { FindingGroups } = await server.ssrLoadModule('/src/App.jsx')
+      const current = { tagName: 'DETAILS', open: true }
+      const previous = { tagName: 'DETAILS', open: true }
+      current.parentElement = { children: [previous, current] }
+      let collapsedName = null
+      const tree = FindingGroups({
+        findings: [{
+          name: 'Direct service access bypasses Gateway control',
+          method: 'GET',
+          endpoint: '/api/inventory',
+          status: 'confirmed',
+          test_case: 'gateway_bypass',
+        }],
+        selectedFinding: {
+          name: 'Previous finding',
+          method: 'GET',
+          endpoint: '/api/orders',
+          test_case: 'controlled_burst',
+        },
+        onSelect: () => {},
+        onCollapse: (name) => { collapsedName = name },
+      })
+      const details = tree.props.children[0]
+      details.props.onToggle({ currentTarget: current })
+
+      assert.equal(previous.open, false)
+      assert.equal(collapsedName, 'Previous finding')
+    } finally {
+      await server.close()
+    }
+  })
+
   try {
     const { FindingDetail } = await server.ssrLoadModule('/src/App.jsx')
     const html = renderToStaticMarkup(createElement(FindingDetail, {

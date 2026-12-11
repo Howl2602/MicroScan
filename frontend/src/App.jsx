@@ -1186,7 +1186,7 @@ const reportButtonStyle = {
   '&:focus-visible': { outline: '2px solid #38BDF8', outlineOffset: 2 },
 }
 
-function FindingGroups({ findings, onSelect }) {
+export function FindingGroups({ findings, onSelect, onCollapse, selectedFinding }) {
   if (findings.length === 0) {
     return (
       <Alert severity="info" sx={{ mt: 2 }}>
@@ -1222,6 +1222,23 @@ function FindingGroups({ findings, onSelect }) {
           <Box
             component="details"
             key={name}
+            onToggle={(event) => {
+              if (event.currentTarget.open) {
+                Array.from(event.currentTarget.parentElement?.children ?? [])
+                  .filter((sibling) =>
+                    sibling !== event.currentTarget &&
+                    sibling.tagName === 'DETAILS',
+                  )
+                  .forEach((sibling) => {
+                    sibling.open = false
+                  })
+                if (selectedFinding && selectedFinding.name !== name) {
+                  onCollapse?.(selectedFinding.name)
+                }
+              } else if (selectedFinding?.name === name) {
+                onCollapse?.(name)
+              }
+            }}
             sx={{ mb: 1, border: '1px solid #334155', borderRadius: 1, px: 1.5, py: 1 }}
           >
             <Box
@@ -1667,6 +1684,21 @@ function App() {
       setWordlistError('')
       refreshWordlists()
     }
+  }
+
+  const toggleSelectedFinding = (finding) => {
+    setSelectedFinding((current) =>
+      current?.method === finding.method &&
+      current?.endpoint === finding.endpoint &&
+      current?.name === finding.name &&
+      current?.test_case === finding.test_case
+        ? null
+        : finding,
+    )
+  }
+
+  const collapseFindingGroup = (name) => {
+    setSelectedFinding((current) => current?.name === name ? null : current)
   }
 
   const selectedWordlistInfo = wordlists.find((item) => item.id === selectedWordlist)
@@ -2253,7 +2285,9 @@ function App() {
                     </Box>
                     <FindingGroups
                       findings={findings}
-                      onSelect={(finding) => setSelectedFinding(finding)}
+                      onSelect={toggleSelectedFinding}
+                      onCollapse={collapseFindingGroup}
+                      selectedFinding={selectedFinding}
                     />
                     {selectedFinding && (
                       <FindingDetail
@@ -2733,7 +2767,9 @@ function App() {
                 <Typography variant="h5" sx={{ mt: 4, mb: 1 }}>Phát hiện</Typography>
                 <FindingGroups
                   findings={findings}
-                  onSelect={(finding) => setSelectedFinding(finding)}
+                  onSelect={toggleSelectedFinding}
+                  onCollapse={collapseFindingGroup}
+                  selectedFinding={selectedFinding}
                 />
                 {selectedFinding && (
                   <FindingDetail

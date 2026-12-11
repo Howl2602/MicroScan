@@ -2804,6 +2804,7 @@ class PentestReportTests(unittest.TestCase):
         )
         self.assertTrue(report["summary"]["coverage_complete"])
         self.assertEqual(report["summary"]["confirmed_findings"], 1)
+        self.assertEqual(report["findings"][0]["name"], "Invalid JWT signature accepted")
         self.assertEqual(report["findings"][0]["status"], "confirmed")
         self.assertIn("evidence", report["findings"][0])
         self.assertTrue(report["findings"][0]["recommendation"])
@@ -2888,6 +2889,7 @@ class PentestReportTests(unittest.TestCase):
             "potential_vulnerabilities_found",
         )
         self.assertEqual(report["summary"]["potential_findings"], 1)
+        self.assertEqual(report["findings"][0]["name"], "Missing JWT")
         self.assertEqual(report["summary"]["skipped_tests"], 0)
         self.assertEqual(report["summary"]["not_implemented_test_cases"], 1)
 

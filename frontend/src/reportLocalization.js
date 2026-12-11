@@ -178,7 +178,7 @@ const reportTranslations = {
   'No active BOLA requests were recorded. Active checks require an opted-in scan, an authenticated collection response, observed identifiers, and a discovered detail route.':
     'Không có yêu cầu kiểm tra BOLA chủ động. Để chạy, cần bật kiểm tra khi quét, có phản hồi đã xác thực, mã định danh và đường dẫn chi tiết.',
   'Direct service access bypasses Gateway control':
-    'Truy cập trực tiếp dịch vụ bỏ qua kiểm soát của cổng trung gian',
+    'Direct service access bypasses Gateway control',
   'The Gateway denied the anonymous request while the direct service returned non-empty structured data.':
     'Cổng trung gian từ chối yêu cầu không đăng nhập, nhưng dịch vụ trực tiếp trả dữ liệu có cấu trúc không rỗng.',
   'The Gateway denied the anonymous request while the direct service returned a successful API response; authorization impact needs review.':
@@ -202,7 +202,7 @@ const reportTranslations = {
   'Discovery did not identify a protected-resource candidate or a 401/403 response.':
     'Bước tìm địa chỉ chưa nhận ra địa chỉ tài nguyên cần bảo vệ hoặc phản hồi 401/403.',
   'No rate limit detected in tested burst':
-    'Chưa thấy giới hạn số yêu cầu trong lượt kiểm tra',
+    'No rate limit detected in tested burst',
   'The authorization impact of the direct API response needs review.':
     'Cần xem lại ảnh hưởng phân quyền của phản hồi API trực tiếp.',
   'The report contains evidence for this finding.':
@@ -257,18 +257,19 @@ const reportTranslations = {
   'Gateway Bypass did not run.': 'Không chạy bước kiểm tra cổng trung gian.',
   'No vulnerabilities were detected in the tested scope.':
     'Chưa phát hiện lỗ hổng trong phạm vi đã kiểm tra.',
-  'Unauthenticated access to a resource': 'Truy cập tài nguyên không cần xác thực',
-  'Protected data returned for an invalid-token probe':
-    'Dữ liệu được bảo vệ đã được trả về khi kiểm tra mã không hợp lệ',
   'Protected data returned for an expired-token probe':
     'Dữ liệu được bảo vệ đã được trả về khi kiểm tra mã hết hạn',
   'Potential authorization weakness': 'Khả năng có điểm yếu trong phân quyền',
   'Authorization issue': 'Vấn đề phân quyền',
-  'Missing JWT': 'Thiếu mã JWT',
+  'Missing JWT': 'Missing JWT',
+  'Invalid JWT signature accepted': 'Invalid JWT signature accepted',
+  'Unauthenticated access to a resource': 'Missing JWT',
+  'Protected data returned for an invalid-token probe':
+    'Invalid JWT signature accepted',
   'Invalid JWT accepted': 'Đã chấp nhận mã JWT không hợp lệ',
   'Expired JWT accepted': 'Đã chấp nhận mã JWT hết hạn',
   'Confirmed Broken Object Level Authorization (BOLA)':
-    'Đã xác nhận lỗi phân quyền ở cấp đối tượng (BOLA)',
+    'Confirmed Broken Object Level Authorization (BOLA)',
   'Potential unauthorized object access':
     'Có thể truy cập trái phép vào đối tượng',
   "Review the endpoint's authorization policy.":
