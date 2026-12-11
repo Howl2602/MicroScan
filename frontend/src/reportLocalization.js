@@ -105,6 +105,76 @@ const reportTranslations = {
   'No test cases recorded.': 'Chưa ghi nhận trường hợp kiểm tra nào.',
   'Skipped and not-implemented cases are separate counts.':
     'Các phép thử bị bỏ qua và chưa triển khai được tính riêng.',
+  'No Authorization header.': 'Không có phần đầu Authorization.',
+  'Whether this endpoint is intended to require authentication.':
+    'Chưa xác định địa chỉ này có cần xác thực hay không.',
+  'Structurally valid JWT with an intentionally random, invalid HS256 signature sent as a Bearer token; token value is omitted.':
+    'Gửi JWT có cấu trúc hợp lệ nhưng chữ ký HS256 sai ngẫu nhiên, dùng scheme Bearer; không hiển thị giá trị mã.',
+  'Expired-token probing is not implemented; MicroScan will not infer a signing key or forge an expired token.':
+    'Chưa triển khai kiểm tra mã hết hạn; MicroScan không suy đoán khóa ký hoặc tạo mã hết hạn.',
+  'The response summary is partial.':
+    'Tóm tắt phản hồi chưa đầy đủ.',
+  'The same response also indicated authorization denial. Sanitized record-field evidence is retained; verify whether these are resource records or an error-envelope artifact.':
+    'Cùng phản hồi cũng cho thấy bị từ chối phân quyền. Bằng chứng trường dữ liệu đã được làm sạch; hãy xác minh đây là dữ liệu tài nguyên hay phần lỗi của phản hồi.',
+  'The same response also indicated authorization denial. Sanitized record-shaped evidence is retained, but the conflict requires verification.':
+    'Cùng phản hồi cũng cho thấy bị từ chối phân quyền. Bằng chứng dữ liệu giống tài nguyên đã được làm sạch, nhưng cần xác minh mâu thuẫn này.',
+  'The same response also indicated authorization denial, and its evidence summary is partial or truncated. Sanitized record-shaped evidence is retained, but the conflict requires verification.':
+    'Cùng phản hồi cũng cho thấy bị từ chối phân quyền, đồng thời tóm tắt bằng chứng chưa đầy đủ hoặc bị cắt. Bằng chứng dữ liệu giống tài nguyên đã được làm sạch, nhưng cần xác minh mâu thuẫn này.',
+  'Sanitized record-shaped resource evidence was observed, but the response evidence summary is partial or truncated.':
+    'Đã quan sát bằng chứng dữ liệu tài nguyên đã làm sạch, nhưng tóm tắt bằng chứng phản hồi chưa đầy đủ hoặc bị cắt.',
+  'The response returned structured data, but explicit endpoint policy metadata marks the resource as public; no JWT weakness was detected in this test.':
+    'Phản hồi trả dữ liệu có cấu trúc, nhưng metadata chính sách của địa chỉ xác định tài nguyên công khai; phép thử này không phát hiện điểm yếu JWT.',
+  'The server returned an authentication challenge and no protected data was observed. This result applies only to this test case.':
+    'Máy chủ trả yêu cầu xác thực nhưng không quan sát thấy dữ liệu được bảo vệ. Kết quả này chỉ áp dụng cho phép thử này.',
+  'The available response evidence indicated an authorization denial and no protected data was observed. This result applies only to this test case.':
+    'Bằng chứng phản hồi cho thấy bị từ chối phân quyền và không quan sát thấy dữ liệu được bảo vệ. Kết quả này chỉ áp dụng cho phép thử này.',
+  'Authorization denial was indicated, but the response body was unavailable, non-JSON, or only partially summarized; resource disclosure could not be reliably excluded.':
+    'Có dấu hiệu bị từ chối phân quyền, nhưng phần thân phản hồi không có, không phải JSON hoặc chỉ được tóm tắt một phần; chưa thể loại trừ khả năng lộ dữ liệu.',
+  'The successful HTTP response contained no observable resource data or explicit authorization decision; the available body is insufficient to assess this case.':
+    'Phản hồi HTTP thành công không có dữ liệu tài nguyên quan sát được hoặc quyết định phân quyền rõ ràng; phần thân hiện có chưa đủ để đánh giá.',
+  'The response did not establish the endpoint\'s expected authorization policy or provide enough evidence to assess this test case.':
+    'Phản hồi chưa xác định chính sách phân quyền dự kiến của địa chỉ hoặc chưa cung cấp đủ bằng chứng để đánh giá phép thử này.',
+  'The configured-token response did not contain resource data or an explicit authorization decision; this case is inconclusive.':
+    'Phản hồi với mã đã cấu hình không có dữ liệu tài nguyên hoặc quyết định phân quyền rõ ràng; trường hợp này chưa đủ dữ liệu.',
+  'The configured token returned structured resource data. This is a positive-control result and is assessed independently of other cases.':
+    'Mã đã cấu hình trả dữ liệu tài nguyên có cấu trúc. Đây là kết quả kiểm soát dương và được đánh giá độc lập với các phép thử khác.',
+  'The endpoint denied the configured token; token validity or endpoint authorization requirements could not be established.':
+    'Địa chỉ từ chối mã đã cấu hình; chưa thể xác định mã có hợp lệ hay địa chỉ có yêu cầu phân quyền.',
+  'The authenticated response contains conflicting denial and resource-data signals; the valid-token outcome cannot be determined reliably.':
+    'Phản hồi đã xác thực có cả dấu hiệu từ chối và dữ liệu tài nguyên; chưa thể xác định chắc chắn kết quả với mã hợp lệ.',
+  'One or more independent JWT test cases could not be assessed from sufficient response evidence.':
+    'Một hoặc nhiều phép thử JWT độc lập chưa có đủ bằng chứng phản hồi để đánh giá.',
+  'No-token and invalid-token requests were denied without resource records, and the configured-token request returned resource records. This is limited to these cases; expired-token coverage may remain incomplete.':
+    'Yêu cầu không có mã và yêu cầu mã không hợp lệ bị từ chối, không trả dữ liệu tài nguyên; yêu cầu với mã đã cấu hình trả dữ liệu tài nguyên. Kết quả này chỉ áp dụng cho các trường hợp trên; phạm vi kiểm tra mã hết hạn có thể còn thiếu.',
+  'The endpoint\'s authorization behavior and expected access policy could not be established from the available independent test-case evidence.':
+    'Chưa thể xác định cách phân quyền và chính sách truy cập dự kiến của địa chỉ từ bằng chứng của các phép thử độc lập hiện có.',
+  'Request timed out.': 'Yêu cầu hết thời gian chờ.',
+  'Request failed to reach the configured target.':
+    'Yêu cầu không kết nối được đến mục tiêu đã cấu hình.',
+  'No suitable discovered GET endpoint was available; MicroScan will not invent a probe path.':
+    'Không tìm thấy địa chỉ GET phù hợp; MicroScan không tự tạo đường dẫn kiểm tra.',
+  'No eligible login candidate was found; valid-token testing was skipped.':
+    'Không tìm thấy đường dẫn đăng nhập phù hợp; đã bỏ qua kiểm tra mã hợp lệ.',
+  'Automatic login failed or could not run for all eligible candidates; no token or session was available.':
+    'Đăng nhập tự động thất bại hoặc không thể chạy với tất cả ứng viên phù hợp; không có mã hoặc phiên đăng nhập.',
+  'No user-provided login configuration is available; unauthenticated checks ran, but authenticated coverage is unavailable.':
+    'Không có cấu hình đăng nhập do người dùng cung cấp; đã chạy kiểm tra không xác thực nhưng chưa có phạm vi xác thực.',
+  'Authenticated request attempted but no response was available.':
+    'Đã gửi yêu cầu xác thực nhưng không nhận được phản hồi.',
+  'Token obtained using the configured login flow; token value omitted.':
+    'Mã lấy từ luồng đăng nhập đã cấu hình; không hiển thị giá trị mã.',
+  'No valid token request sent.': 'Chưa gửi yêu cầu với mã hợp lệ.',
+  'No request sent.': 'Chưa gửi yêu cầu.',
+  'All recorded test cases completed.': 'Tất cả phép thử đã ghi nhận đều đã hoàn tất.',
+  'The request did not complete.': 'Yêu cầu chưa hoàn tất.',
+  'The response body explicitly indicated an authorization denial despite the HTTP status. No protected data was observed; this result applies only to this test case.':
+    'Phần thân phản hồi cho thấy bị từ chối phân quyền dù mã HTTP khác. Không quan sát thấy dữ liệu được bảo vệ; kết quả này chỉ áp dụng cho phép thử này.',
+  'The server returned HTTP 401/403 and no protected data was observed.':
+    'Máy chủ trả HTTP 401/403 và không quan sát thấy dữ liệu được bảo vệ.',
+  'Authentication Setup': 'Thiết lập xác thực',
+  'BOLA Testing': 'Kiểm tra BOLA',
+  'Security Testing': 'Kiểm tra bảo mật',
+  'Completed with findings': 'Hoàn tất với kết quả',
   'No active BOLA requests were recorded. Active checks require an opted-in scan, an authenticated collection response, observed identifiers, and a discovered detail route.':
     'Không có yêu cầu kiểm tra BOLA chủ động. Để chạy, cần bật kiểm tra khi quét, có phản hồi đã xác thực, mã định danh và đường dẫn chi tiết.',
   'Direct service access bypasses Gateway control':
@@ -194,6 +264,9 @@ const reportTranslations = {
     'Dữ liệu được bảo vệ đã được trả về khi kiểm tra mã hết hạn',
   'Potential authorization weakness': 'Khả năng có điểm yếu trong phân quyền',
   'Authorization issue': 'Vấn đề phân quyền',
+  'Missing JWT': 'Thiếu mã JWT',
+  'Invalid JWT accepted': 'Đã chấp nhận mã JWT không hợp lệ',
+  'Expired JWT accepted': 'Đã chấp nhận mã JWT hết hạn',
   'Confirmed Broken Object Level Authorization (BOLA)':
     'Đã xác nhận lỗi phân quyền ở cấp đối tượng (BOLA)',
   'Potential unauthorized object access':
@@ -256,6 +329,14 @@ const reportTranslations = {
     'MicroScan hiện chưa triển khai kiểm tra mã hết hạn.',
   'An authenticated request returned data for an identifier outside the captured collection baseline; verify object-level authorization.':
     'Yêu cầu đã xác thực trả về dữ liệu của mã định danh nằm ngoài dữ liệu nền đã thu thập; hãy kiểm tra phân quyền ở cấp đối tượng.',
+  'An authenticated request for an identifier absent from the observed collection baseline returned a JSON resource object whose owner field differs from the consistent owner identity in the authenticated collection baseline.':
+    'Yêu cầu đã xác thực trả về đối tượng JSON cho mã định danh không có trong dữ liệu nền đã quan sát; trường chủ sở hữu của đối tượng khác với danh tính chủ sở hữu nhất quán trong dữ liệu nền đã xác thực.',
+  'An authenticated request for an identifier absent from the observed collection baseline returned a JSON resource object. This is potential evidence only; authorization policy and resource ownership were not established.':
+    'Yêu cầu đã xác thực trả về đối tượng JSON cho mã định danh không có trong dữ liệu nền đã quan sát. Đây chỉ là dấu hiệu cần xem lại; chính sách phân quyền và quyền sở hữu tài nguyên chưa được xác định.',
+  'Authenticated GET for an observed identifier outside the captured collection baseline.':
+    'Gửi GET đã xác thực cho mã định danh được quan sát nhưng nằm ngoài dữ liệu nền đã thu thập.',
+  'Verify the intended access policy and enforce object-level authorization for every resource request.':
+    'Xác nhận chính sách truy cập dự kiến và thực thi phân quyền ở cấp đối tượng cho mọi yêu cầu tài nguyên.',
   'Derive the caller identity from the authenticated server-side principal.':
     'Lấy danh tính người gọi từ danh tính đã xác thực ở phía máy chủ.',
   'Constrain resource lookups by owner, tenant, or an explicit access policy.':
@@ -329,7 +410,46 @@ const priorityTranslations = {
 }
 
 export function localizeReportText(value) {
-  return typeof value === 'string' ? reportTranslations[value] ?? value : value
+  if (typeof value !== 'string') return value
+  if (Object.hasOwn(reportTranslations, value)) return reportTranslations[value]
+
+  const recordLikeMatch = value.match(
+    /^Up to (\d+) record-like resource object\(s\) with identifiable business fields were present in the response for this request condition\. This is a potential unauthorized-data exposure; intended policy and ownership of the returned records remain unverified\.(.*)$/,
+  )
+  if (recordLikeMatch) {
+    const suffix = recordLikeMatch[2].trim()
+    return `Có tới ${recordLikeMatch[1]} đối tượng tài nguyên giống dữ liệu có trường nghiệp vụ nhận diện được trong phản hồi. Đây là dấu hiệu có thể lộ dữ liệu trái phép; chính sách dự kiến và quyền sở hữu các bản ghi vẫn chưa được xác minh.${suffix ? ` ${localizeReportText(suffix)}` : ''}`
+  }
+
+  const httpStatusMatch = value.match(
+    /^The server returned HTTP (\d+) and no protected resource records were identified in the JSON body\. This is evidence that this request condition was rejected, limited to this test case\.$/,
+  )
+  if (httpStatusMatch) {
+    return `Máy chủ trả HTTP ${httpStatusMatch[1]} và không nhận ra dữ liệu tài nguyên được bảo vệ trong phần thân JSON. Đây là bằng chứng điều kiện yêu cầu này bị từ chối, chỉ áp dụng cho phép thử này.`
+  }
+
+  const structuredDataMatch = value.match(
+    /^Structured resource data was returned for the (.+) request, and explicit endpoint policy metadata states that authentication is required; this confirms (.+) in this test\.$/,
+  )
+  if (structuredDataMatch) {
+    const testCase = reportTranslations[structuredDataMatch[1]] ?? structuredDataMatch[1]
+    const vulnerability = reportTranslations[structuredDataMatch[2]] ?? structuredDataMatch[2]
+    return `Phản hồi trả dữ liệu tài nguyên có cấu trúc cho phép thử ${testCase}, đồng thời metadata chính sách địa chỉ xác định cần xác thực; điều này xác nhận ${vulnerability} trong phép thử này.`
+  }
+
+  const requiredCasesMatch = value.match(/^Required test cases have no result: (.+)$/)
+  if (requiredCasesMatch) {
+    return `Các phép thử bắt buộc chưa có kết quả: ${requiredCasesMatch[1]}`
+  }
+
+  const automaticSelectionMatch = value.match(
+    /^Automatic selection is limited to (\d+) endpoint groups per scan; higher-priority candidates were selected first\.$/,
+  )
+  if (automaticSelectionMatch) {
+    return `Chọn tự động chỉ lấy ${automaticSelectionMatch[1]} nhóm địa chỉ mỗi lượt quét; các ứng viên ưu tiên cao hơn đã được chọn trước.`
+  }
+
+  return value
 }
 
 export function localizeReportPriority(value) {

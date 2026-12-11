@@ -23,7 +23,6 @@ class GatewayBypassTests(unittest.IsolatedAsyncioTestCase):
         probe_paths, identifier_endpoints = GatewayBypass._service_probe_plan(
             endpoints
         )
-
         self.assertEqual(
             [endpoint["path"] for endpoint in probe_paths],
             ["/api/", "/api/orders/", "/orders/"],
@@ -72,7 +71,12 @@ class GatewayBypassTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(version_identifier_endpoints, set())
         self.assertEqual(
             [endpoint["path"] for endpoint in version_paths],
-            ["/api/v1/orders", "/api/v2/orders"],
+            [
+                "/api/v1/orders",
+                "/v1/orders",
+                "/api/v2/orders",
+                "/v2/orders",
+            ],
         )
 
     async def test_standard_omits_repeated_id_variants_but_uses_common_prefixes(self):
@@ -430,6 +434,7 @@ class GatewayBypassTests(unittest.IsolatedAsyncioTestCase):
             },
             result["gateway_origins"],
         )
+
         self.assertEqual(
             {origin["origin"] for origin in result["gateway_origins"]},
             {"http://localhost:8085"},
@@ -449,6 +454,49 @@ class GatewayBypassTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(request.url.params.get("page") == "1" for request in requests))
         self.assertEqual(len(result["skipped_endpoints"]), 4)
         self.assertEqual(probed_ports, [8081, 8082, 8083, 8084])
+
+    async def test_direct_service_falls_back_to_path_without_api_prefix(self):
+        requests = []
+
+        async def handler(request):
+            requests.append(request)
+            if request.url.port == 8085:
+                return httpx.Response(403, json={"error": "forbidden"})
+            if request.url.path == "/api/orders":
+                return httpx.Response(404, text="not found")
+            if request.url.path == "/orders":
+                return httpx.Response(200, json={"items": [{"id": 1}]})
+            return httpx.Response(404, text="not found")
+
+        async def port_probe(hostname, port):
+            return port == 8081
+
+        result = await GatewayBypass(
+            transport=httpx.MockTransport(handler),
+            port_probe=port_probe,
+        ).analyze(
+            "http://localhost:8085",
+            [
+                {
+                    "url": "http://localhost:8085/api/orders",
+                    "method": "GET",
+                }
+            ],
+            scan_mode="standard",
+            port_start=8081,
+            port_end=8081,
+        )
+
+        endpoint = result["services"][0]["endpoints"][0]
+        self.assertEqual(endpoint["status"], "confirmed")
+        self.assertEqual(
+            endpoint["direct"]["request"]["url"],
+            "http://localhost:8081/orders",
+        )
+        self.assertEqual(
+            [request.url.path for request in requests],
+            ["/api/orders", "/orders", "/api/orders", "/api/orders", "/orders"],
+        )
 
     async def test_standard_scan_probes_range_without_manual_port_entries(self):
         requests = []

@@ -5,6 +5,7 @@ import {
   downloadReport,
   sanitizeReportData,
 } from '../src/reportExport.js'
+import { localizeReportText } from '../src/reportLocalization.js'
 
 test('exports all report sections and keeps the original report unchanged', () => {
   const report = {
@@ -163,6 +164,48 @@ test('localizes known recommendations and remediation guidance without changing 
   assert.match(html, /Dùng hai tài khoản kiểm thử/)
   assert.doesNotMatch(html, /An authenticated request returned data/)
   assert.deepEqual(report, original)
+})
+
+test('localizes JWT report details and dynamic evidence reasons', () => {
+  assert.equal(
+    localizeReportText('No Authorization header.'),
+    'Không có phần đầu Authorization.',
+  )
+  assert.equal(
+    localizeReportText('Whether this endpoint is intended to require authentication.'),
+    'Chưa xác định địa chỉ này có cần xác thực hay không.',
+  )
+  assert.equal(
+    localizeReportText('Structurally valid JWT with an intentionally random, invalid HS256 signature sent as a Bearer token; token value is omitted.'),
+    'Gửi JWT có cấu trúc hợp lệ nhưng chữ ký HS256 sai ngẫu nhiên, dùng scheme Bearer; không hiển thị giá trị mã.',
+  )
+  assert.equal(
+    localizeReportText('Expired-token probing is not implemented; MicroScan will not infer a signing key or forge an expired token.'),
+    'Chưa triển khai kiểm tra mã hết hạn; MicroScan không suy đoán khóa ký hoặc tạo mã hết hạn.',
+  )
+  assert.match(
+    localizeReportText('Up to 3 record-like resource object(s) with identifiable business fields were present in the response for this request condition. This is a potential unauthorized-data exposure; intended policy and ownership of the returned records remain unverified.'),
+    /Có tới 3 đối tượng tài nguyên/,
+  )
+  assert.match(
+    localizeReportText('Up to 3 record-like resource object(s) with identifiable business fields were present in the response for this request condition. This is a potential unauthorized-data exposure; intended policy and ownership of the returned records remain unverified. The response summary is partial.'),
+    /Tóm tắt phản hồi chưa đầy đủ/,
+  )
+})
+
+test('localizes active BOLA report details', () => {
+  assert.equal(
+    localizeReportText('An authenticated request for an identifier absent from the observed collection baseline returned a JSON resource object whose owner field differs from the consistent owner identity in the authenticated collection baseline.'),
+    'Yêu cầu đã xác thực trả về đối tượng JSON cho mã định danh không có trong dữ liệu nền đã quan sát; trường chủ sở hữu của đối tượng khác với danh tính chủ sở hữu nhất quán trong dữ liệu nền đã xác thực.',
+  )
+  assert.equal(
+    localizeReportText('Authenticated GET for an observed identifier outside the captured collection baseline.'),
+    'Gửi GET đã xác thực cho mã định danh được quan sát nhưng nằm ngoài dữ liệu nền đã thu thập.',
+  )
+  assert.equal(
+    localizeReportText('Verify the intended access policy and enforce object-level authorization for every resource request.'),
+    'Xác nhận chính sách truy cập dự kiến và thực thi phân quyền ở cấp đối tượng cho mọi yêu cầu tài nguyên.',
+  )
 })
 
 test('redacts sensitive values and embedded credentials without dropping safe report details', () => {

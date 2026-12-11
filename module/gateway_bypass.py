@@ -115,6 +115,16 @@ class GatewayBypass:
         ]
 
     @staticmethod
+    def _path_variants(path):
+        variants = [path]
+        segments = [segment for segment in path.split("/") if segment]
+        if segments and segments[0].lower() == "api":
+            stripped_path = "/" + "/".join(segments[1:])
+            if stripped_path != path:
+                variants.append(stripped_path)
+        return variants
+
+    @staticmethod
     def _service_probe_plan(endpoints):
         families = {}
         for endpoint in endpoints:
@@ -165,16 +175,18 @@ class GatewayBypass:
         if shared_prefixes:
             probe_paths = list(shared_prefixes.values())
         else:
-            probe_paths = [
-                {
-                    "method": endpoint["method"],
-                    "path": endpoint["path"],
-                    "query": endpoint["query"],
-                    "query_parameters": endpoint["query_parameters"],
-                    "source": "discovered_endpoint",
-                }
-                for endpoint in endpoints
-            ]
+            probe_paths = []
+            for endpoint in endpoints:
+                for path in GatewayBypass._path_variants(endpoint["path"]):
+                    probe_paths.append(
+                        {
+                            "method": endpoint["method"],
+                            "path": path,
+                            "query": endpoint["query"],
+                            "query_parameters": endpoint["query_parameters"],
+                            "source": "discovered_endpoint",
+                        }
+                    )
         return probe_paths, identifier_endpoints
 
     @classmethod
@@ -417,6 +429,39 @@ class GatewayBypass:
                 "",
             )
         )
+
+    async def _request_direct(self, client, semaphore, service, endpoint):
+        original_path = endpoint["path"]
+        original_response = await self._request(
+            client,
+            semaphore,
+            self._url(service, endpoint),
+        )
+        if (
+            original_response.get("api_response")
+            and not original_response.get("access_denied")
+        ):
+            return original_response, original_path
+
+        for path in self._path_variants(original_path)[1:]:
+            variant_endpoint = {**endpoint, "path": path}
+            variant_response = await self._request(
+                client,
+                semaphore,
+                self._url(service, variant_endpoint),
+            )
+            if (
+                variant_response.get("api_response")
+                and not variant_response.get("access_denied")
+            ):
+                return variant_response, path
+            if (
+                variant_response.get("api_response")
+                and not original_response.get("api_response")
+            ):
+                return variant_response, path
+
+        return original_response, original_path
 
     @staticmethod
     async def _read_limited(response):
@@ -903,10 +948,11 @@ class GatewayBypass:
                         semaphore,
                         self._url(endpoint["gateway"], endpoint),
                     )
-                    direct_response = await self._request(
+                    direct_response, direct_path = await self._request_direct(
                         client,
                         semaphore,
-                        self._url(service, endpoint),
+                        service,
+                        endpoint,
                     )
                     if direct_response.get("api_response"):
                         verified = True
@@ -938,7 +984,10 @@ class GatewayBypass:
                             "direct": {
                                 "request": {
                                     "method": "GET",
-                                    "url": self._url(service, endpoint).split("?", 1)[0],
+                                    "url": self._url(
+                                        service,
+                                        {**endpoint, "path": direct_path},
+                                    ).split("?", 1)[0],
                                     "headers": {"Accept": "application/json"},
                                     "query_values_redacted": bool(endpoint["query"]),
                                 },
