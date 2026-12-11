@@ -129,6 +129,10 @@ test('API Map component renders the 24-result inventory after scan completion', 
 
     assert.equal((html.match(/>GET</g) ?? []).length, 12)
     assert.equal((html.match(/>POST</g) ?? []).length, 12)
+    assert.ok((html.match(/<details/g) ?? []).length >= 26)
+    assert.match(html, /<summary[^>]*>.*?api.*?<\/summary>/s)
+    assert.match(html, /Bấm để xem chi tiết/)
+    assert.match(html, /\(\d+ địa chỉ\)/)
     assert.match(html, /\/api\/resource-23/)
     assert.match(html, /Xác minh: Đã tìm thấy/)
     assert.match(html, /Bảo mật: Bị bỏ qua/)

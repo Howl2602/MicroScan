@@ -214,15 +214,41 @@ function mergeDiscoveryResults(fileResults, kiterunnerResults, scanTarget, scanR
 }
 
 export function ApiTreeNode({ node, depth = 0 }) {
+  const countEndpoints = (item) => {
+    const directCount = Array.isArray(item?.endpoints) ? item.endpoints.length : 0
+    const childCount = Object.values(item?.children ?? {})
+      .reduce((total, child) => total + countEndpoints(child), 0)
+    return directCount + childCount
+  }
+
   return (
     <>
       {Object.entries(node).map(([name, item]) => (
-        <Box key={name} sx={{ ml: depth * 2, mt: 1 }}>
-          <Typography sx={{ color: '#38BDF8', fontWeight: 600 }}>
+        <Box
+          component="details"
+          key={name}
+          sx={{ ml: depth * 2, mt: 1 }}
+        >
+          <Box
+            component="summary"
+            sx={{
+              cursor: 'pointer',
+              color: '#38BDF8',
+              fontWeight: 700,
+              px: 1.5,
+              py: 1,
+              border: '1px solid #334155',
+              borderRadius: 1,
+              backgroundColor: '#111827',
+              listStyle: 'none',
+              '&::-webkit-details-marker': { display: 'none' },
+            }}
+          >
             {name === 'Tên máy chủ chưa xác định' || /^https?:\/\//i.test(name)
               ? `🌐 ${name}`
               : `📁 /${name}`}
-          </Typography>
+            {' '}({countEndpoints(item)} địa chỉ)
+          </Box>
 
           {(Array.isArray(item.endpoints) ? item.endpoints : []).map((endpoint, index) => {
             if (!endpoint || typeof endpoint !== 'object') return null
@@ -246,18 +272,33 @@ export function ApiTreeNode({ node, depth = 0 }) {
 
             return (
               <Box
+                component="details"
                 key={`${method}-${path}-${index}`}
                 sx={{
                   ml: 3,
                   mt: 1,
-                  display: 'flex',
-                  gap: 1,
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
+                  borderLeft: '2px solid #334155',
+                  pl: 1.5,
                 }}
               >
-                <Chip label={method} size="small" color="primary" />
-                <Typography variant="body2">{path}</Typography>
+                <Box
+                  component="summary"
+                  sx={{
+                    cursor: 'pointer',
+                    display: 'flex',
+                    gap: 1,
+                    alignItems: 'center',
+                    listStyle: 'none',
+                    '&::-webkit-details-marker': { display: 'none' },
+                  }}
+                >
+                  <Chip label={method} size="small" color="primary" />
+                  <Typography variant="body2" sx={{ fontWeight: 600 }}>{path}</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    Bấm để xem chi tiết
+                  </Typography>
+                </Box>
+                <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', mt: 1 }}>
                 {status != null && (
                   <Chip
                     label={status}
@@ -332,6 +373,7 @@ export function ApiTreeNode({ node, depth = 0 }) {
                     ))}
                   </Box>
                 )}
+                </Box>
               </Box>
             )
           })}
