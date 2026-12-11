@@ -35,6 +35,9 @@ test('exports all report sections and keeps the original report unchanged', () =
     findings: [{
       name: 'Authorization issue',
       status: 'potential',
+      finding_status: 'potential',
+      execution_status: 'completed',
+      coverage_status: 'tested',
       severity: 'high',
       confidence: 'medium',
       evidence: { response_body: 'Dữ liệu minh chứng' },
@@ -102,13 +105,19 @@ test('exports all report sections and keeps the original report unchanged', () =
   assert.match(html, /Kết luận chung/)
   assert.match(html, /<th>Dữ liệu<\/th>/)
   assert.match(html, /Có 1 kết quả cần xem lại\. Chưa thể khẳng định đây là lỗ hổng\./)
-  assert.match(html, /Địa chỉ đã kiểm tra:<\/strong> 3 \/ 4 địa chỉ tìm thấy/)
+  assert.match(html, /Endpoint đã kiểm tra:<\/strong> 3 \/ 4 Endpoint tìm thấy/)
   assert.match(html, /Các kết quả cần xem lại/)
   assert.match(html, /Xem chi tiết kỹ thuật và bằng chứng/)
   assert.doesNotMatch(html, /<details class="technical-details" open/)
   assert.match(html, /Cần kiểm tra lại/)
   assert.match(html, /Dữ liệu minh chứng/)
-  assert.match(html, /Gợi ý khắc phục/)
+  assert.match(html, /Khuyến nghị khắc phục/)
+  assert.match(html, /Lưu ý chung/)
+  assert.match(html, /Mức xác nhận/)
+  assert.match(html, /Thực thi/)
+  assert.match(html, /Phạm vi/)
+  assert.match(html, /Mức độ nghiêm trọng/)
+  assert.match(html, /Độ tin cậy/)
   assert.match(html, /Enforce object-level authorization\./)
   assert.match(html, /Verify another user cannot access this object\./)
   assert.match(html, /Ngoài phạm vi kiểm thử/)
@@ -118,10 +127,10 @@ test('exports all report sections and keeps the original report unchanged', () =
   assert.match(html, /Số yêu cầu đã dùng: 11/)
   assert.match(html, /Bằng chứng đầy đủ/)
   assert.match(html, /Kiểm tra quyền truy cập đối tượng chủ động/)
-  assert.match(html, /Kiểm tra khả năng truy cập bỏ qua cổng trung gian/)
+  assert.match(html, /Kiểm tra khả năng truy cập bỏ qua API Gateway/)
   assert.match(html, /http:\/\/localhost:8085/)
   assert.match(html, /http:\/\/localhost:8081/)
-  assert.match(html, /So sánh truy cập qua cổng trung gian và truy cập trực tiếp/)
+  assert.match(html, /So sánh truy cập qua API Gateway và truy cập trực tiếp/)
   assert.match(html, /\/api\/orders\/1/)
   assert.match(html, /Gateway denied; direct service returned structured data\./)
   assert.match(html, /repeated_route_prefix/)
@@ -154,12 +163,12 @@ test('localizes known recommendations and remediation guidance without changing 
   const html = createReportHtml(report)
 
   assert.match(html, /Khả năng có điểm yếu trong phân quyền/)
-  assert.match(html, /Khuyến nghị:/)
-  assert.match(html, /Rà soát chính sách phân quyền của địa chỉ\./)
+  assert.doesNotMatch(html, /Khuyến nghị:/)
+  assert.match(html, /Rà soát chính sách phân quyền của Endpoint\./)
   assert.match(html, /Nguyên nhân có thể:/)
   assert.match(html, /Hành động đề xuất:/)
   assert.match(html, /Giới hạn:/)
-  assert.match(html, /Mức ưu tiên đề xuất:<\/strong> cao/)
+  assert.match(html, /Mức ưu tiên xử lý:<\/strong> cao/)
   assert.match(html, /Giới hạn truy vấn tài nguyên theo chủ sở hữu/)
   assert.match(html, /Dùng hai tài khoản kiểm thử/)
   assert.doesNotMatch(html, /An authenticated request returned data/)
@@ -169,19 +178,19 @@ test('localizes known recommendations and remediation guidance without changing 
 test('localizes JWT report details and dynamic evidence reasons', () => {
   assert.equal(
     localizeReportText('No Authorization header.'),
-    'Không có phần đầu Authorization.',
+    'Không có Header Authorization.',
   )
   assert.equal(
     localizeReportText('Whether this endpoint is intended to require authentication.'),
-    'Chưa xác định địa chỉ này có cần xác thực hay không.',
+    'Chưa xác định Endpoint này có cần xác thực hay không.',
   )
   assert.equal(
     localizeReportText('Structurally valid JWT with an intentionally random, invalid HS256 signature sent as a Bearer token; token value is omitted.'),
-    'Gửi JWT có cấu trúc hợp lệ nhưng chữ ký HS256 sai ngẫu nhiên, dùng scheme Bearer; không hiển thị giá trị mã.',
+    'Gửi JWT có cấu trúc hợp lệ nhưng chữ ký HS256 sai ngẫu nhiên, dùng scheme Bearer; không hiển thị giá trị Token.',
   )
   assert.equal(
     localizeReportText('Expired-token probing is not implemented; MicroScan will not infer a signing key or forge an expired token.'),
-    'Chưa triển khai kiểm tra mã hết hạn; MicroScan không suy đoán khóa ký hoặc tạo mã hết hạn.',
+    'Chưa triển khai kiểm tra Token hết hạn; MicroScan không suy đoán khóa ký hoặc tạo Token hết hạn.',
   )
   assert.match(
     localizeReportText('Up to 3 record-like resource object(s) with identifiable business fields were present in the response for this request condition. This is a potential unauthorized-data exposure; intended policy and ownership of the returned records remain unverified.'),
@@ -196,11 +205,11 @@ test('localizes JWT report details and dynamic evidence reasons', () => {
 test('localizes active BOLA report details', () => {
   assert.equal(
     localizeReportText('An authenticated request for an identifier absent from the observed collection baseline returned a JSON resource object whose owner field differs from the consistent owner identity in the authenticated collection baseline.'),
-    'Yêu cầu đã xác thực trả về đối tượng JSON cho mã định danh không có trong dữ liệu nền đã quan sát; trường chủ sở hữu của đối tượng khác với danh tính chủ sở hữu nhất quán trong dữ liệu nền đã xác thực.',
+    'Yêu cầu đã xác thực trả về đối tượng JSON cho mã định danh không có trong Baseline đã quan sát; trường chủ sở hữu của đối tượng khác với danh tính chủ sở hữu nhất quán trong Baseline đã xác thực.',
   )
   assert.equal(
     localizeReportText('Authenticated GET for an observed identifier outside the captured collection baseline.'),
-    'Gửi GET đã xác thực cho mã định danh được quan sát nhưng nằm ngoài dữ liệu nền đã thu thập.',
+    'Gửi GET đã xác thực cho mã định danh được quan sát nhưng nằm ngoài Baseline đã thu thập.',
   )
   assert.equal(
     localizeReportText('Verify the intended access policy and enforce object-level authorization for every resource request.'),
@@ -210,8 +219,8 @@ test('localizes active BOLA report details', () => {
 
 test('keeps technical finding names in English', () => {
   assert.equal(
-    localizeReportText('No rate limit detected in tested burst'),
-    'No rate limit detected in tested burst',
+    localizeReportText('Potential missing rate limit in tested burst'),
+    'Potential missing rate limit in tested burst',
   )
   assert.equal(
     localizeReportText('Missing JWT'),
@@ -234,8 +243,8 @@ test('keeps technical finding names in English', () => {
     'Confirmed Broken Object Level Authorization (BOLA)',
   )
   assert.equal(
-    localizeReportText('Direct service access bypasses Gateway control'),
-    'Direct service access bypasses Gateway control',
+    localizeReportText('Potential direct backend access bypasses Gateway control'),
+    'Potential direct backend access bypasses Gateway control',
   )
 })
 

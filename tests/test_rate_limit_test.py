@@ -108,6 +108,18 @@ class RateLimitTestTests(unittest.TestCase):
         self.assertEqual(result["status"], "potential")
         self.assertEqual(result["request_count"], 11)
         self.assertEqual(result["test_cases"][0]["status_codes"], [200] * 11)
+        self.assertEqual(
+            result["test_cases"][0]["status_code_distribution"],
+            {200: 11},
+        )
+        self.assertEqual(result["test_cases"][0]["baseline_request_count"], 3)
+        self.assertEqual(result["test_cases"][0]["burst_request_count"], 8)
+        self.assertGreater(result["test_cases"][0]["test_duration_ms"], 0)
+        self.assertGreater(result["test_cases"][0]["requests_per_second"], 0)
+        self.assertGreater(
+            result["test_cases"][0]["response_time_summary_ms"]["average_ms"],
+            0,
+        )
 
     def test_treats_authentication_denial_as_inconclusive(self):
         result = RateLimitTest(
@@ -414,6 +426,13 @@ class RateLimitTestTests(unittest.TestCase):
         )
 
         self.assertEqual(report["findings"][0]["status"], "potential")
+        self.assertEqual(
+            report["findings"][0]["name"],
+            "Potential missing rate limit in tested burst",
+        )
+        self.assertEqual(report["findings"][0]["finding_status"], "potential")
+        self.assertEqual(report["findings"][0]["execution_status"], "completed")
+        self.assertEqual(report["findings"][0]["coverage_status"], "tested")
         self.assertEqual(report["summary"]["potential_findings"], 1)
         self.assertEqual(report["summary"]["request_count"], 0)
         self.assertEqual(report["summary"]["rate_limit_request_count"], 11)

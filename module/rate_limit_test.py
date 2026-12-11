@@ -1,4 +1,6 @@
 import time
+from collections import Counter
+from datetime import datetime, timezone
 
 import httpx
 
@@ -50,6 +52,8 @@ class RateLimitTest:
         status_codes = []
         retry_after_values = []
         rate_limit_headers = {}
+        test_started_at = datetime.now(timezone.utc).isoformat()
+        test_started_perf = time.perf_counter()
 
         try:
             client_options = {
@@ -202,22 +206,65 @@ class RateLimitTest:
                 )
             )
 
+        test_completed_at = datetime.now(timezone.utc).isoformat()
+        test_duration_ms = round(
+            (time.perf_counter() - test_started_perf) * 1000,
+            2,
+        )
+        response_times = [
+            observation["latency_ms"]
+            for observation in observations
+            if "latency_ms" in observation
+        ]
+        response_time_summary = (
+            {
+                "minimum_ms": min(response_times),
+                "maximum_ms": max(response_times),
+                "average_ms": round(sum(response_times) / len(response_times), 2),
+            }
+            if response_times
+            else {}
+        )
+        status_code_distribution = dict(Counter(status_codes))
+        requests_per_second = (
+            round(requests_sent / (test_duration_ms / 1000), 2)
+            if test_duration_ms > 0
+            else 0
+        )
         test_case = {
             "test_case": "controlled_burst",
             "method": method,
             "path": path,
             "status": status,
             "reason": reason,
+            "execution_status": (
+                "error"
+                if has_error
+                else "completed"
+                if requests_sent > 0
+                else "skipped"
+            ),
+            "finding_status": status,
+            "coverage_status": (
+                "complete"
+                if requests_sent == configured_request_count
+                or has_429
+                else "partial"
+                if requests_sent > 0
+                else "not_tested"
+            ),
             "request_attempted": requests_sent > 0,
             "request_count": requests_sent,
             "baseline_request_count": min(baseline_requests, requests_sent),
             "burst_request_count": max(requests_sent - baseline_requests, 0),
             "status_codes": status_codes,
-            "latencies_ms": [
-                observation["latency_ms"]
-                for observation in observations
-                if "latency_ms" in observation
-            ],
+            "latencies_ms": response_times,
+            "response_time_summary_ms": response_time_summary,
+            "test_started_at": test_started_at,
+            "test_completed_at": test_completed_at,
+            "test_duration_ms": test_duration_ms,
+            "requests_per_second": requests_per_second,
+            "status_code_distribution": status_code_distribution,
             "retry_after": retry_after_values,
             "rate_limit_headers": rate_limit_headers,
             "authentication_context": (
@@ -239,8 +286,14 @@ class RateLimitTest:
                     "configured_request_count": configured_request_count,
                     "requests_sent": requests_sent,
                     "status_codes": status_codes,
+                    "status_code_distribution": status_code_distribution,
                     "retry_after": retry_after_values,
                     "rate_limit_headers": rate_limit_headers,
+                    "test_started_at": test_started_at,
+                    "test_completed_at": test_completed_at,
+                    "test_duration_ms": test_duration_ms,
+                    "requests_per_second": requests_per_second,
+                    "response_time_summary_ms": response_time_summary,
                 }
             ],
         }
@@ -255,6 +308,9 @@ class RateLimitTest:
             "reason": reason,
             "request_attempted": False,
             "request_count": 0,
+            "execution_status": "error",
+            "finding_status": "inconclusive",
+            "coverage_status": "not_tested",
         }
         return {
             "test_module": RateLimitTest.TEST_MODULE,

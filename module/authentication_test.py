@@ -1101,6 +1101,9 @@ class AuthenticationTest:
                     "content_type": None,
                     "outcome": "not_attempted",
                     "assessment": "inconclusive",
+                    "execution_status": "skipped",
+                    "finding_status": "inconclusive",
+                    "coverage_status": "not_tested",
                     "baseline_status": baseline_status,
                     "reason": reason,
                     "baseline_limitation": baseline_reason,
@@ -1150,6 +1153,9 @@ class AuthenticationTest:
                 "content_type": None,
                 "outcome": outcome,
                 "assessment": "inconclusive",
+                "execution_status": "skipped",
+                "finding_status": "inconclusive",
+                "coverage_status": "not_tested",
                 "baseline_status": candidate["baseline_status"],
                 "identifier_comparison": (
                     "out_of_observed_baseline"
@@ -1174,6 +1180,9 @@ class AuthenticationTest:
                         {
                             "outcome": "request_timeout",
                             "reason": "Authenticated detail request timed out.",
+                            "execution_status": "error",
+                            "finding_status": "inconclusive",
+                            "coverage_status": "not_tested",
                         }
                     )
                 except httpx.RequestError:
@@ -1181,6 +1190,9 @@ class AuthenticationTest:
                         {
                             "outcome": "request_error",
                             "reason": "Authenticated detail request failed to reach the local target.",
+                            "execution_status": "error",
+                            "finding_status": "inconclusive",
+                            "coverage_status": "not_tested",
                         }
                     )
                 else:
@@ -1216,6 +1228,21 @@ class AuthenticationTest:
                         and detail_evidence["resource_records_observed"]
                         and not detail_evidence["authentication_denied"]
                     )
+                    assessment = (
+                        "confirmed"
+                        if object_returned
+                        and candidate["identifier_out_of_baseline"]
+                        and owner_relation == "differs_from_authenticated_baseline"
+                        else "not_detected"
+                        if object_returned
+                        and owner_relation == "matches_authenticated_baseline"
+                        else "potential"
+                        if object_returned
+                        and candidate["identifier_out_of_baseline"]
+                        else "not_detected"
+                        if status_code in {401, 403, 404}
+                        else "inconclusive"
+                    )
                     record.update(
                         {
                             "response_received": True,
@@ -1226,23 +1253,18 @@ class AuthenticationTest:
                                 if object_returned
                                 else "response_received"
                             ),
-                            "assessment": (
+                            "assessment": assessment,
+                            "execution_status": "completed",
+                            "finding_status": (
                                 "confirmed"
-                                if object_returned
-                                and candidate["identifier_out_of_baseline"]
-                                and owner_relation
-                                == "differs_from_authenticated_baseline"
-                                else "not_detected"
-                                if object_returned
-                                and owner_relation
-                                == "matches_authenticated_baseline"
+                                if assessment == "confirmed"
                                 else "potential"
-                                if object_returned
-                                and candidate["identifier_out_of_baseline"]
+                                if assessment == "potential"
                                 else "not_detected"
-                                if status_code in {401, 403, 404}
+                                if assessment == "not_detected"
                                 else "inconclusive"
                             ),
+                            "coverage_status": "tested",
                             "owner_identity_evidence": {
                                 "comparison": owner_relation,
                                 "authenticated_baseline_established": (
@@ -1311,6 +1333,12 @@ class AuthenticationTest:
                 "evidence": None,
                 "executed": False,
                 "request_attempted": False,
+                "execution_status": "skipped",
+                "finding_status": "not_applicable",
+                "coverage_status": "not_tested",
+                "execution_status": "error",
+                "finding_status": "inconclusive",
+                "coverage_status": "not_tested",
             }
             for test_case in (
                 "without_token",
@@ -1387,6 +1415,7 @@ class AuthenticationTest:
                 "empty_collection_observed",
                 "empty_collection_paths",
                 "identifiable_business_data",
+                "authentication_removed",
             )
             if key in check
         }
@@ -1541,6 +1570,29 @@ class AuthenticationTest:
                 )
                 else None
             ),
+            "execution_status": (
+                "error"
+                if check.get("execution_status")
+                else "completed"
+                if check.get("request_attempted", True)
+                else "skipped"
+            ),
+            "finding_status": (
+                "confirmed"
+                if status == "confirmed"
+                else "potential"
+                if status == "potential"
+                else "not_detected"
+                if status == "not_detected_in_this_test"
+                else "inconclusive"
+                if status == "inconclusive"
+                else "not_applicable"
+            ),
+            "coverage_status": (
+                "tested"
+                if check.get("request_attempted", True)
+                else "not_tested"
+            ),
             "executed": True,
             "request_attempted": True,
         }
@@ -1577,7 +1629,22 @@ class AuthenticationTest:
                 response = self._run_http_request(method, url, headers=headers)
                 responses[label] = response
                 unauthenticated_checks.append(
-                    {"request": label, **self._response_evidence(response)}
+                    {
+                        "request": label,
+                        **self._response_evidence(response),
+                        **(
+                            {
+                                "authentication_removed": [
+                                    "Authorization",
+                                    "Cookie",
+                                    "API Key",
+                                    "configured authentication mechanism",
+                                ]
+                            }
+                            if label == "without_credentials"
+                            else {}
+                        ),
+                    }
                 )
             except httpx.TimeoutException:
                 unauthenticated_checks.append(
@@ -1894,7 +1961,10 @@ class AuthenticationTest:
                 "without_token",
                 method,
                 protected_path,
-                "No Authorization header.",
+                (
+                    "All authentication removed: Authorization, Cookie, API Key and "
+                    "configured authentication mechanisms."
+                ),
                 without_token_check,
             ),
             self._case_result(
@@ -1954,6 +2024,13 @@ class AuthenticationTest:
                     "unverified": None,
                     "executed": True,
                     "request_attempted": True,
+                    "execution_status": "completed",
+                    "finding_status": (
+                        "not_detected"
+                        if valid_case_status == "not_detected_in_this_test"
+                        else valid_case_status
+                    ),
+                    "coverage_status": "tested",
                     "evidence": {
                         key: valid_check[key]
                         for key in (
@@ -2015,6 +2092,22 @@ class AuthenticationTest:
                     "evidence": None,
                     "executed": bool(request_attempted),
                     "request_attempted": bool(request_attempted),
+                    "execution_status": (
+                        "error"
+                        if authenticated_check.get("status") == "error"
+                        and request_attempted
+                        else "completed"
+                        if request_attempted
+                        else "skipped"
+                    ),
+                    "finding_status": (
+                        "inconclusive"
+                        if request_attempted
+                        else "not_applicable"
+                    ),
+                    "coverage_status": (
+                        "tested" if request_attempted else "not_tested"
+                    ),
                 }
             )
         test_cases.append(
@@ -2024,7 +2117,8 @@ class AuthenticationTest:
                 "path": protected_path,
                 "request_condition": "No request sent.",
                 "status": "skipped",
-                "reason": (
+                "reason": "No request sent.",
+                "limitation": (
                     "Expired-token probing is not implemented; MicroScan will not infer "
                     "a signing key or forge an expired token."
                 ),
@@ -2032,6 +2126,9 @@ class AuthenticationTest:
                 "executed": False,
                 "request_attempted": False,
                 "implementation_status": "not_implemented",
+                "execution_status": "not_implemented",
+                "finding_status": "not_applicable",
+                "coverage_status": "not_tested",
             }
         )
 
@@ -2093,6 +2190,23 @@ class AuthenticationTest:
                 "authentication_mechanism": discovery["authentication_mechanism"],
                 "test_cases": test_cases,
                 "active_bola_tests": active_bola_tests,
+                "execution_status": (
+                    "completed"
+                    if any(case.get("request_attempted") for case in test_cases)
+                    else "skipped"
+                ),
+                "finding_status": status,
+                "coverage_status": (
+                    "tested"
+                    if any(case.get("request_attempted") for case in test_cases)
+                    else "not_tested"
+                ),
+                "limitations": [
+                    (
+                        "Expired-token probing is not implemented; MicroScan will not infer "
+                        "a signing key or forge an expired token."
+                    )
+                ],
             }
         )
         return result

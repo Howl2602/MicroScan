@@ -132,7 +132,7 @@ test('API Map component renders the 24-result inventory after scan completion', 
     assert.ok((html.match(/<details/g) ?? []).length >= 26)
     assert.match(html, /<summary[^>]*>.*?api.*?<\/summary>/s)
     assert.match(html, /Bấm để xem chi tiết/)
-    assert.match(html, /\(\d+ địa chỉ\)/)
+    assert.match(html, /\(\d+ Endpoint\)/)
     assert.match(html, /\/api\/resource-23/)
     assert.match(html, /Xác minh: Đã tìm thấy/)
     assert.match(html, /Bảo mật: Bị bỏ qua/)
@@ -272,7 +272,7 @@ test('Introduction navigation selects and opens the documentation page', async (
     assert.match(html, /Xác thực bị lỗi \/ JWT/)
     assert.match(html, /BOLA/)
     assert.match(html, /Giới hạn tốc độ/)
-    assert.match(html, /Kiểm tra truy cập qua cổng trung gian/)
+    assert.match(html, /Kiểm tra truy cập qua API Gateway/)
     assert.match(html, /Cách đọc kết quả/)
     assert.match(html, /Top 10 bảo mật API 2023/)
     assert.match(html, /Mức độ nghiêm trọng/)
@@ -294,10 +294,10 @@ test('Gateway Bypass finding uses its own scope instead of an unrelated endpoint
     const { FindingDetail } = await server.ssrLoadModule('/src/App.jsx')
     const html = renderToStaticMarkup(createElement(FindingDetail, {
       findings: [{
-        name: 'Direct service access bypasses Gateway control',
+        name: 'Potential direct backend access bypasses Gateway control',
         method: 'GET',
         endpoint: '/api/orders/debug/forwarded',
-        status: 'confirmed',
+        status: 'potential',
         test_case: 'gateway_bypass',
         reason: 'The Gateway denied the anonymous request while the direct service returned non-empty structured data.',
         request_condition: 'Anonymous GET with identical headers through the Gateway and directly to the discovered local service.',
@@ -313,10 +313,55 @@ test('Gateway Bypass finding uses its own scope instead of an unrelated endpoint
       onClose: () => {},
     }))
 
-    assert.match(html, /Kết quả kiểm tra: Đã xác nhận/)
-    assert.match(html, /Cổng trung gian từ chối yêu cầu không đăng nhập/)
-    assert.match(html, /Loại kiểm tra: Kiểm tra truy cập qua cổng trung gian/)
+    assert.match(html, /Mức xác nhận finding: Cần kiểm tra lại/)
+    assert.match(html, /API Gateway từ chối yêu cầu không đăng nhập/)
+    assert.match(html, /Loại kiểm tra: Kiểm tra truy cập qua API Gateway/)
     assert.doesNotMatch(html, /Untested \/ skipped/)
+  } finally {
+    await server.close()
+  }
+})
+
+test('BOLA finding displays identifier and owner-mismatch evidence', async () => {
+  const server = await createServer({
+    configFile: fileURLToPath(new URL('../vite.config.js', import.meta.url)),
+    server: { middlewareMode: true },
+    appType: 'custom',
+    logLevel: 'silent',
+  })
+
+  try {
+    const { FindingDetail } = await server.ssrLoadModule('/src/App.jsx')
+    const html = renderToStaticMarkup(createElement(FindingDetail, {
+      findings: [{
+        name: 'Confirmed Broken Object Level Authorization (BOLA)',
+        method: 'GET',
+        endpoint: '/api/orders/2',
+        status: 'confirmed',
+        finding_status: 'confirmed',
+        execution_status: 'completed',
+        coverage_status: 'tested',
+        test_case: 'active_bola_detail',
+        evidence: {
+          identifier_comparison: 'out_of_observed_baseline',
+          owner_identity_evidence: {
+            comparison: 'differs_from_authenticated_baseline',
+          },
+        },
+      }],
+      endpointAssessments: [{
+        method: 'GET',
+        path: '/api/orders/2',
+        coverage_status: 'not_tested',
+        assessment: 'Untested / skipped',
+      }],
+      target: 'localhost:3000',
+      onClose: () => {},
+    }))
+
+    assert.match(html, /out_of_observed_baseline/)
+    assert.match(html, /differs_from_authenticated_baseline/)
+    assert.match(html, /Phạm vi kiểm thử Endpoint: Chưa kiểm tra/)
   } finally {
     await server.close()
   }
@@ -343,14 +388,14 @@ test('Rate-limit finding uses its own scope and localizes the evidence', async (
       let collapsedName = null
       const tree = FindingGroups({
         findings: [{
-          name: 'Direct service access bypasses Gateway control',
+          name: 'Potential direct backend access bypasses Gateway control',
           method: 'GET',
           endpoint: '/api/inventory',
           status: 'confirmed',
           test_case: 'gateway_bypass',
         }],
         selectedFinding: {
-          name: 'Direct service access bypasses Gateway control',
+          name: 'Potential direct backend access bypasses Gateway control',
           method: 'GET',
           endpoint: '/api/inventory',
           test_case: 'gateway_bypass',
@@ -360,7 +405,7 @@ test('Rate-limit finding uses its own scope and localizes the evidence', async (
       })
       const details = tree.props.children[0]
       details.props.onToggle({ currentTarget: { open: false } })
-      assert.equal(collapsedName, 'Direct service access bypasses Gateway control')
+      assert.equal(collapsedName, 'Potential direct backend access bypasses Gateway control')
     } finally {
       await server.close()
     }
@@ -382,7 +427,7 @@ test('Rate-limit finding uses its own scope and localizes the evidence', async (
       let collapsedName = null
       const tree = FindingGroups({
         findings: [{
-          name: 'Direct service access bypasses Gateway control',
+          name: 'Potential direct backend access bypasses Gateway control',
           method: 'GET',
           endpoint: '/api/inventory',
           status: 'confirmed',
@@ -411,7 +456,7 @@ test('Rate-limit finding uses its own scope and localizes the evidence', async (
     const { FindingDetail } = await server.ssrLoadModule('/src/App.jsx')
     const html = renderToStaticMarkup(createElement(FindingDetail, {
       findings: [{
-        name: 'No rate limit detected in tested burst',
+        name: 'Potential missing rate limit in tested burst',
         method: 'GET',
         endpoint: '/api/orders',
         status: 'potential',
@@ -431,7 +476,7 @@ test('Rate-limit finding uses its own scope and localizes the evidence', async (
       onClose: () => {},
     }))
 
-    assert.match(html, /Kết quả kiểm tra: Cần kiểm tra lại/)
+    assert.match(html, /Mức xác nhận finding: Cần kiểm tra lại/)
     assert.match(html, /không thấy HTTP 429 hoặc phản hồi Retry-After/)
     assert.match(html, /Lưu ý: Kết quả này chưa được xác nhận/)
     assert.match(html, /Loại kiểm tra: Kiểm tra giới hạn số yêu cầu/)

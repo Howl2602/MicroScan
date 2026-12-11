@@ -91,7 +91,7 @@ function getPlainConclusion(summary = {}) {
   const confirmed = summary.confirmed_findings ?? 0
   const potential = summary.potential_findings ?? 0
   const messages = {
-    vulnerabilities_confirmed: `Đã xác nhận ${confirmed} vấn đề. Xem bên dưới để biết địa chỉ nào bị ảnh hưởng.`,
+    vulnerabilities_confirmed: `Đã xác nhận ${confirmed} vấn đề. Xem bên dưới để biết Endpoint nào bị ảnh hưởng.`,
     potential_vulnerabilities_found: `Có ${potential} kết quả cần xem lại. Chưa thể khẳng định đây là lỗ hổng.`,
     scan_failed: 'Lượt quét gặp lỗi giữa chừng nên kết quả chưa đầy đủ.',
     scan_cancelled: 'Lượt quét đã dừng trước khi xong.',
@@ -112,11 +112,26 @@ function renderPlainFindings(findings) {
     potential: 'Cần kiểm tra lại',
     inconclusive: 'Chưa đủ thông tin',
   }
-  return `<table><thead><tr><th>Vấn đề</th><th>Kết quả</th><th>Vị trí</th></tr></thead><tbody>${findings
+  const executionLabels = {
+    completed: 'Đã hoàn tất',
+    error: 'Gặp lỗi',
+    skipped: 'Bị bỏ qua',
+    not_implemented: 'Chưa triển khai',
+  }
+  const coverageLabels = {
+    tested: 'Đã kiểm tra',
+    partial: 'Kiểm tra một phần',
+    not_tested: 'Chưa kiểm tra',
+    inconclusive: 'Chưa đủ thông tin',
+  }
+  return `<table><thead><tr><th>Vấn đề</th><th>Mức xác nhận</th><th>Thực thi</th><th>Phạm vi</th><th>Mức độ nghiêm trọng</th><th>Độ tin cậy</th><th>Vị trí</th></tr></thead><tbody>${findings
     .map((finding) => {
       const record = finding && typeof finding === 'object' ? finding : {}
       const location = [record.method, record.endpoint].filter(Boolean).join(' ')
-      return `<tr><td>${escapeHtml(localizeReportText(record.name ?? 'Vấn đề cần xem xét'))}</td><td>${escapeHtml(statusLabels[record.status] ?? 'Cần xem xét')}</td><td>${escapeHtml(location || 'Chưa có thông tin')}</td></tr>`
+      const findingStatus = record.finding_status ?? record.status
+      const executionStatus = record.execution_status ?? 'completed'
+      const coverageStatus = record.coverage_status ?? 'tested'
+      return `<tr><td>${escapeHtml(localizeReportText(record.name ?? 'Vấn đề cần xem xét'))}</td><td>${escapeHtml(statusLabels[findingStatus] ?? 'Cần xem xét')}</td><td>${escapeHtml(executionLabels[executionStatus] ?? localizeReportText(executionStatus))}</td><td>${escapeHtml(coverageLabels[coverageStatus] ?? localizeReportText(coverageStatus))}</td><td>${escapeHtml(record.severity ? localizeReportText(record.severity) : 'Chưa xác định')}</td><td>${escapeHtml(record.confidence ? localizeReportText(record.confidence) : 'Chưa xác định')}</td><td>${escapeHtml(location || 'Chưa có thông tin')}</td></tr>`
     })
     .join('')}</tbody></table>`
 }
@@ -130,14 +145,14 @@ function renderGatewayBypass(report = {}) {
       })),
     )
     const endpointRows = endpoints.length
-      ? `<table><thead><tr><th>Địa chỉ dịch vụ</th><th>Địa chỉ kiểm tra</th><th>Kết quả</th><th>Lý do</th><th>Bằng chứng qua cổng trung gian</th><th>Bằng chứng truy cập trực tiếp</th><th>So sánh</th></tr></thead><tbody>${endpoints
+      ? `<table><thead><tr><th>Endpoint dịch vụ</th><th>Endpoint kiểm tra</th><th>Kết quả</th><th>Lý do</th><th>Bằng chứng qua API Gateway</th><th>Bằng chứng truy cập trực tiếp</th><th>So sánh</th></tr></thead><tbody>${endpoints
         .map(({ service, endpoint }) =>
           `<tr><td>${escapeHtml(service.origin ?? 'Chưa có thông tin')}<br>Cổng ${escapeHtml(service.port ?? '-')}</td><td>${escapeHtml(endpoint.method ?? 'GET')} ${escapeHtml(endpoint.path ?? '/')}</td><td>${escapeHtml(localizeReportText(endpoint.status ?? 'inconclusive'))}</td><td>${escapeHtml(localizeReportText(endpoint.reason ?? 'Chưa có lý do.'))}</td><td><pre>${formatValue(endpoint.gateway ?? {})}</pre></td><td><pre>${formatValue(endpoint.direct ?? {})}</pre></td><td><pre>${formatValue(endpoint.comparison ?? {})}</pre></td></tr>`,
         )
         .join('')}</tbody></table>`
-      : '<p>Không có kết quả so sánh truy cập qua cổng trung gian và truy cập trực tiếp.</p>'
+      : '<p>Không có kết quả so sánh truy cập qua API Gateway và truy cập trực tiếp.</p>'
     const serviceRows = services.length
-      ? `<table><thead><tr><th>Địa chỉ dịch vụ</th><th>Cổng</th><th>Bằng chứng xác minh</th></tr></thead><tbody>${services
+      ? `<table><thead><tr><th>Endpoint dịch vụ</th><th>Cổng</th><th>Bằng chứng xác minh</th></tr></thead><tbody>${services
         .map(
           (service) =>
             `<tr><td>${escapeHtml(service.origin ?? 'Chưa có thông tin')}</td><td>${escapeHtml(service.port ?? '-')}</td><td><pre>${formatValue(service.verification_evidence ?? service.verification_status ?? {})}</pre></td></tr>`,
@@ -145,7 +160,7 @@ function renderGatewayBypass(report = {}) {
         .join('')}</tbody></table>`
       : '<p>Không có dịch vụ nào được xác minh.</p>'
 
-    return `<section><h2>Kiểm tra khả năng truy cập bỏ qua cổng trung gian</h2><p>Trạng thái: ${escapeHtml(localizeReportText(report.status ?? 'Chưa có thông tin'))}${report.reason ? ` - ${escapeHtml(localizeReportText(report.reason))}` : ''}</p><p>Số cổng đã kiểm tra: ${escapeHtml(report.ports_scanned ?? '-')}; ứng viên đang mở: ${escapeHtml(report.open_ports_found ?? '-')}; số địa chỉ được so sánh: ${endpoints.length}.</p><h3>Địa chỉ cổng trung gian</h3>${renderRecords(report.gateway_origins, 'Không ghi nhận địa chỉ cổng trung gian.')}<h3>Dịch vụ đã xác minh</h3>${serviceRows}<h3>So sánh truy cập qua cổng trung gian và truy cập trực tiếp</h3>${endpointRows}<h3>Các địa chỉ dịch vụ bị loại trừ</h3>${renderRecords(report.excluded_service_origins, 'Không loại trừ địa chỉ dịch vụ nào.')}<h3>Địa chỉ đã bỏ qua</h3>${renderRecords(report.skipped_endpoints, 'Không bỏ qua địa chỉ nào.')}</section>`
+    return `<section><h2>Kiểm tra khả năng truy cập bỏ qua API Gateway</h2><p>Trạng thái: ${escapeHtml(localizeReportText(report.status ?? 'Chưa có thông tin'))}${report.reason ? ` - ${escapeHtml(localizeReportText(report.reason))}` : ''}</p><p>Số cổng đã kiểm tra: ${escapeHtml(report.ports_scanned ?? '-')}; ứng viên đang mở: ${escapeHtml(report.open_ports_found ?? '-')}; số Endpoint được so sánh: ${endpoints.length}.</p><h3>Endpoint API Gateway</h3>${renderRecords(report.gateway_origins, 'Không ghi nhận Endpoint API Gateway.')}<h3>Dịch vụ đã xác minh</h3>${serviceRows}<h3>So sánh truy cập qua API Gateway và truy cập trực tiếp</h3>${endpointRows}<h3>Các Endpoint dịch vụ bị loại trừ</h3>${renderRecords(report.excluded_service_origins, 'Không loại trừ Endpoint dịch vụ nào.')}<h3>Endpoint đã bỏ qua</h3>${renderRecords(report.skipped_endpoints, 'Không bỏ qua Endpoint nào.')}</section>`
 }
 
 function renderRemediations(findings) {
@@ -157,14 +172,13 @@ function renderRemediations(findings) {
   }
   return withGuidance.map((finding) => {
     const remediation = finding.remediation
-    const recommendation = finding.recommendation
     const renderList = (items) => (
       Array.isArray(items) && items.length
         ? `<ul>${items.map((item) => `<li>${escapeHtml(localizeReportText(item))}</li>`).join('')}</ul>`
         : '<p>Chưa có thông tin.</p>'
     )
-    return `<article><h3>${escapeHtml(localizeReportText(finding.name ?? 'Phát hiện'))} - ${escapeHtml(finding.method ?? '')} ${escapeHtml(finding.endpoint ?? '')}</h3>${recommendation ? `<p><strong>Khuyến nghị:</strong> ${escapeHtml(localizeReportText(recommendation))}</p>` : ''}<p><strong>Nguyên nhân có thể:</strong> ${escapeHtml(localizeReportText(remediation.root_cause ?? 'Chưa có thông tin.'))}</p><p><strong>Hành động đề xuất:</strong></p>${renderList(remediation.actions)}<p><strong>Danh sách kiểm thử lại:</strong></p>${renderList(remediation.retest_steps)}<p><strong>Mức ưu tiên đề xuất:</strong> ${escapeHtml(localizeReportPriority(remediation.suggested_priority))}</p><p><strong>Giới hạn:</strong> ${escapeHtml(localizeReportText(remediation.limitation ?? 'Hãy đối chiếu khuyến nghị với ứng dụng.'))}</p><p>${escapeHtml(localizeReportText(remediation.note ?? 'Offline, rule-based guidance; validate before applying.'))}</p></article>`
-  }).join('')
+    return `<article><h3>${escapeHtml(localizeReportText(finding.name ?? 'Phát hiện'))} - ${escapeHtml(finding.method ?? '')} ${escapeHtml(finding.endpoint ?? '')}</h3><p><strong>Nguyên nhân có thể:</strong> ${escapeHtml(localizeReportText(remediation.root_cause ?? 'Chưa có thông tin.'))}</p><p><strong>Hành động đề xuất:</strong></p>${renderList(remediation.actions)}<p><strong>Danh sách kiểm thử lại:</strong></p>${renderList(remediation.retest_steps)}<p><strong>Mức ưu tiên xử lý:</strong> ${escapeHtml(localizeReportPriority(remediation.suggested_priority))}</p><p><strong>Giới hạn:</strong> ${escapeHtml(localizeReportText(remediation.limitation ?? 'Hãy đối chiếu khuyến nghị với ứng dụng.'))}</p></article>`
+  }).join('') + `<p><strong>Lưu ý chung:</strong> ${escapeHtml(localizeReportText(withGuidance[0]?.remediation?.note ?? 'Offline, rule-based guidance; validate before applying.'))}</p>`
 }
 
 export function createReportHtml(report) {
@@ -215,20 +229,20 @@ export function createReportHtml(report) {
     <section class="plain-summary">
       <h2>Kết luận chung</h2>
       <p><strong>Kết luận:</strong> ${escapeHtml(getPlainConclusion(summary))}</p>
-      <p><strong>Địa chỉ đã kiểm tra:</strong> ${escapeHtml(tested)} / ${escapeHtml(discovered)} địa chỉ tìm thấy.</p>
-      <p>Đã quét ${escapeHtml(tested)} trên ${escapeHtml(discovered)} địa chỉ tìm thấy. Phần chưa quét không nằm trong kết quả.</p>
+      <p><strong>Endpoint đã kiểm tra:</strong> ${escapeHtml(tested)} / ${escapeHtml(discovered)} Endpoint tìm thấy.</p>
+      <p>Đã quét ${escapeHtml(tested)} trên ${escapeHtml(discovered)} Endpoint tìm thấy. Phần chưa quét không nằm trong kết quả.</p>
     </section>
     <section><h2>Các kết quả cần xem lại</h2>${renderPlainFindings(findings)}</section>
     <details class="technical-details">
       <summary>Xem chi tiết kỹ thuật và bằng chứng</summary>
       <section><h2>Tổng quan và thông tin lần kiểm tra</h2>${renderSummary(summary)}</section>
       <section><h2>Chi tiết các kết quả, mức độ và bằng chứng</h2>${renderRecords(findings, 'Không ghi nhận kết quả nào.')}</section>
-      <section><h2>Gợi ý khắc phục</h2>${renderRemediations(findings)}</section>
+      <section><h2>Khuyến nghị khắc phục</h2>${renderRemediations(findings)}</section>
       <section><h2>Các bước kiểm tra và thông tin chẩn đoán</h2>${renderRecords(safe.scanStages, 'Không có thông tin về các bước kiểm tra.')}${safe.fileDiscoveryError ? `<p><strong>Lỗi tìm kiếm tệp:</strong> ${escapeHtml(safe.fileDiscoveryError)}</p>` : ''}</section>
-      <section><h2>Danh sách địa chỉ được tìm thấy và bằng chứng</h2>${renderRecords(safe.discoveryResults, 'Không có thông tin khám phá.')}</section>
-      <section><h2>Các trường hợp kiểm tra địa chỉ và bằng chứng</h2>${renderRecords(safe.endpointAssessments, 'Không có thông tin kiểm tra địa chỉ.')}</section>
-      <section><h2>Kiểm tra giới hạn số lượng yêu cầu</h2><p>Số yêu cầu đã dùng: ${escapeHtml(summary.rate_limit_request_count ?? 0)}; ngân sách còn lại: ${escapeHtml(summary.rate_limit_request_budget_remaining ?? 0)} trên ${escapeHtml(summary.rate_limit_request_budget ?? 100)}.</p>${renderRecords(safe.rateLimitAssessments, 'Không có địa chỉ GET phù hợp được kiểm tra giới hạn yêu cầu.')}</section>
-      <section><h2>Đánh giá quyền truy cập đối tượng thụ động và dữ liệu nền</h2>${renderRecords(safe.bolaBaselines, 'Không có dữ liệu nền.')}${renderRecords(safe.bolaAssessments, 'Không có đánh giá thụ động.')}</section>
+      <section><h2>Danh sách Endpoint được tìm thấy và bằng chứng</h2>${renderRecords(safe.discoveryResults, 'Không có thông tin khám phá.')}</section>
+      <section><h2>Các trường hợp kiểm tra Endpoint và bằng chứng</h2>${renderRecords(safe.endpointAssessments, 'Không có thông tin kiểm tra Endpoint.')}</section>
+      <section><h2>Kiểm tra giới hạn số lượng yêu cầu</h2><p>Số yêu cầu đã dùng: ${escapeHtml(summary.rate_limit_request_count ?? 0)}; ngân sách còn lại: ${escapeHtml(summary.rate_limit_request_budget_remaining ?? 0)} trên ${escapeHtml(summary.rate_limit_request_budget ?? 100)}.</p>${renderRecords(safe.rateLimitAssessments, 'Không có Endpoint GET phù hợp được kiểm tra giới hạn yêu cầu.')}</section>
+      <section><h2>Đánh giá quyền truy cập đối tượng thụ động và Baseline</h2>${renderRecords(safe.bolaBaselines, 'Không có Baseline.')}${renderRecords(safe.bolaAssessments, 'Không có đánh giá thụ động.')}</section>
       <section><h2>Kiểm tra quyền truy cập đối tượng chủ động</h2>${renderRecords(safe.bolaActiveTests, 'Không có kiểm tra chủ động.')}</section>
       ${renderGatewayBypass(safe.gatewayBypass)}
     </details>

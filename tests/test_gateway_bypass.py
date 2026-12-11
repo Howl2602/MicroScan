@@ -440,7 +440,10 @@ class GatewayBypassTests(unittest.IsolatedAsyncioTestCase):
             {"http://localhost:8085"},
         )
         endpoint = result["services"][0]["endpoints"][0]
-        self.assertEqual(endpoint["status"], "confirmed")
+        self.assertEqual(endpoint["status"], "potential")
+        self.assertFalse(
+            endpoint["network_scope"]["external_reachability_established"]
+        )
         self.assertEqual(endpoint["method"], "GET")
         self.assertEqual(endpoint["gateway"]["response"]["status_code"], 403)
         self.assertEqual(endpoint["direct"]["response"]["status_code"], 200)
@@ -488,7 +491,7 @@ class GatewayBypassTests(unittest.IsolatedAsyncioTestCase):
         )
 
         endpoint = result["services"][0]["endpoints"][0]
-        self.assertEqual(endpoint["status"], "confirmed")
+        self.assertEqual(endpoint["status"], "potential")
         self.assertEqual(
             endpoint["direct"]["request"]["url"],
             "http://localhost:8081/orders",

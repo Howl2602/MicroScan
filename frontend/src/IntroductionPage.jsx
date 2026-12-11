@@ -5,7 +5,7 @@ const sections = [
   ['authentication-jwt', 'Xác thực JWT'],
   ['bola', 'BOLA'],
   ['rate-limiting', 'Giới hạn tốc độ'],
-  ['gateway-bypass', 'Kiểm tra truy cập qua cổng trung gian'],
+  ['gateway-bypass', 'Kiểm tra truy cập qua API Gateway'],
   ['settings-guide', 'Hướng dẫn cài đặt'],
   ['reading-results', 'Cách đọc kết quả'],
   ['glossary', 'Thuật ngữ'],
@@ -17,11 +17,11 @@ const glossaryGroups = [
     title: 'API và kiến trúc',
     terms: [
       ['API', 'Giao diện lập trình ứng dụng', 'Quy tắc để các phần mềm trao đổi dữ liệu và yêu cầu.', 'Ứng dụng gọi API để lấy danh sách đơn hàng.'],
-      ['Endpoint', 'Điểm cuối API', 'Địa chỉ và phương thức mà máy khách dùng để gọi một chức năng.', 'GET /api/orders là ví dụ minh họa.'],
+      ['Endpoint', 'Điểm cuối API', 'Endpoint và phương thức mà máy khách dùng để gọi một chức năng.', 'GET /api/orders là ví dụ minh họa.'],
       ['HTTP Method', 'Phương thức HTTP', 'Cho biết loại thao tác của yêu cầu, như GET, POST, PUT hoặc DELETE.', 'GET thường dùng để đọc dữ liệu.'],
       ['Request', 'Yêu cầu', 'Thông điệp máy khách gửi đến máy chủ.'],
       ['Response', 'Phản hồi', 'Thông điệp máy chủ gửi lại sau khi xử lý yêu cầu.'],
-      ['Header', 'Phần đầu', 'Thông tin đi kèm yêu cầu hoặc phản hồi, thường chứa kiểu nội dung hay thông tin xác thực.'],
+      ['Header', 'Header', 'Thông tin đi kèm yêu cầu hoặc phản hồi, thường chứa kiểu nội dung hay thông tin xác thực.'],
       ['Body', 'Phần thân', 'Nội dung dữ liệu của yêu cầu hoặc phản hồi.'],
       ['Status Code', 'Mã trạng thái', 'Mã HTTP mô tả kết quả xử lý, chẳng hạn 200, 401, 403 hoặc 429.'],
       ['Microservice', 'Vi dịch vụ', 'Dịch vụ nhỏ đảm nhiệm một phần chức năng và giao tiếp với dịch vụ khác qua API.'],
@@ -38,12 +38,12 @@ const glossaryGroups = [
       ['Access Control', 'Kiểm soát truy cập', 'Các quy tắc quyết định ai được truy cập tài nguyên nào và trong điều kiện nào.'],
       ['Ownership', 'Quyền sở hữu', 'Mối liên hệ giữa người dùng và đối tượng dữ liệu; dịch vụ phía máy chủ phải kiểm tra quyền với từng đối tượng.'],
       ['Protected Resource', 'Tài nguyên được bảo vệ', 'Dữ liệu hoặc chức năng chỉ người gọi có quyền phù hợp mới được truy cập.'],
-      ['JWT', 'Mã JWT', 'Mã JWT có phần đầu, phần nội dung và chữ ký; phần nội dung thường chỉ được mã hóa Base64URL, không mặc định được mã hóa bảo mật.'],
-      ['Claim', 'Mệnh đề trong mã JWT', 'Trường thông tin trong JWT, ví dụ exp (hạn dùng), iss (bên phát hành) hoặc aud (đối tượng nhận).'],
-      ['Signature', 'Chữ ký', 'Giá trị mật mã giúp kiểm tra mã JWT không bị sửa đổi và được phát hành hợp lệ.'],
-      ['Access Token', 'Mã truy cập', 'Thông tin xác thực ngắn hạn thường được gửi khi gọi API được bảo vệ.'],
-      ['Refresh Token', 'Mã làm mới', 'Thông tin xác thực dùng để xin mã truy cập mới; cần được bảo vệ chặt chẽ.'],
-      ['Expiration (exp)', 'Thời điểm hết hạn', 'Mệnh đề quy định thời điểm mã JWT không còn được chấp nhận.'],
+      ['JWT', 'Token JWT', 'Token JWT có Header, phần nội dung và chữ ký; phần nội dung thường chỉ được mã hóa Base64URL, không mặc định được mã hóa bảo mật.'],
+      ['Claim', 'Claim trong Token JWT', 'Trường thông tin trong JWT, ví dụ exp (hạn dùng), iss (bên phát hành) hoặc aud (đối tượng nhận).'],
+      ['Signature', 'Chữ ký', 'Giá trị mật mã giúp kiểm tra Token JWT không bị sửa đổi và được phát hành hợp lệ.'],
+      ['Access Token', 'Token truy cập', 'Thông tin xác thực ngắn hạn thường được gửi khi gọi API được bảo vệ.'],
+      ['Refresh Token', 'Token làm mới', 'Thông tin xác thực dùng để xin Token truy cập mới; cần được bảo vệ chặt chẽ.'],
+      ['Expiration (exp)', 'Thời điểm hết hạn', 'Claim quy định thời điểm Token JWT không còn được chấp nhận.'],
     ],
   },
   {
@@ -55,12 +55,12 @@ const glossaryGroups = [
       ['Rate Limit', 'Giới hạn tần suất', 'Số yêu cầu tối đa được phép trong một khoảng thời gian nhất định.'],
       ['Throttling', 'Điều tiết lưu lượng', 'Giảm tốc độ hoặc từ chối yêu cầu khi vượt chính sách sử dụng.'],
       ['HTTP 429', 'Quá nhiều yêu cầu', 'Mã trạng thái máy chủ thường dùng khi máy khách gửi yêu cầu vượt giới hạn.'],
-      ['Retry-After', 'Thời gian chờ trước khi thử lại', 'Phần đầu có thể cho biết khi nào máy khách nên gửi yêu cầu tiếp theo.'],
+      ['Retry-After', 'Thời gian chờ trước khi thử lại', 'Header có thể cho biết khi nào máy khách nên gửi yêu cầu tiếp theo.'],
       ['Route Discovery', 'Khám phá đường dẫn', 'Quá trình tìm các đường dẫn API tiềm năng trong nguồn hoặc phản hồi được phép kiểm tra.'],
-      ['Endpoint Inventory', 'Danh mục địa chỉ', 'Tập hợp các địa chỉ được ghi nhận trong phạm vi khám phá; không đồng nghĩa tất cả đã được kiểm thử.'],
+      ['Endpoint Inventory', 'Danh mục Endpoint', 'Tập hợp các Endpoint được ghi nhận trong phạm vi khám phá; không đồng nghĩa tất cả đã được kiểm thử.'],
       ['Scan Profile', 'Chế độ cấu hình quét', 'Tập hợp lựa chọn và phạm vi kiểm thử được áp dụng cho lần quét.'],
       ['Standard Scan', 'Quét tiêu chuẩn', 'Chế độ quét có phạm vi kiểm thử được giới hạn theo lựa chọn của công cụ.'],
-      ['Full Scan', 'Quét đầy đủ', 'Chế độ quét mở rộng hơn theo cấu hình hiện tại; tên chế độ không đảm bảo mọi địa chỉ đều được thử.'],
+      ['Full Scan', 'Quét đầy đủ', 'Chế độ quét mở rộng hơn theo cấu hình hiện tại; tên chế độ không đảm bảo mọi Endpoint đều được thử.'],
     ],
   },
   {
@@ -73,12 +73,12 @@ const glossaryGroups = [
       ['False Positive', 'Dương tính giả', 'Kết quả bị báo là vấn đề nhưng xác minh thêm cho thấy không có lỗ hổng tương ứng.'],
       ['False Negative', 'Âm tính giả', 'Lỗ hổng tồn tại nhưng phép thử không phát hiện được.'],
       ['Inconclusive', 'Chưa thể kết luận', 'Bằng chứng chưa đủ để xác nhận hoặc bác bỏ vấn đề.'],
-      ['Skipped', 'Bị bỏ qua', 'Phép thử tương ứng chưa được thực hiện; điều này không có nghĩa địa chỉ an toàn.'],
+      ['Skipped', 'Bị bỏ qua', 'Phép thử tương ứng chưa được thực hiện; điều này không có nghĩa Endpoint an toàn.'],
       ['In-scope', 'Trong phạm vi', 'Mục tiêu được cho phép và cấu hình để kiểm thử.'],
       ['Out-of-scope', 'Ngoài phạm vi', 'Mục tiêu không được phép hoặc không được cấu hình để kiểm thử.'],
-      ['Discovered', 'Được phát hiện', 'Địa chỉ được ghi nhận qua bước tìm kiếm; chưa nói liệu địa chỉ có thể được kiểm thử hay không.'],
-      ['Eligible', 'Đủ điều kiện', 'Địa chỉ phù hợp với tiêu chí và phạm vi của một loại phép thử.'],
-      ['Selected', 'Được chọn', 'Địa chỉ được đưa vào lựa chọn thực thi; chưa khẳng định yêu cầu kiểm thử đã chạy.'],
+      ['Discovered', 'Được phát hiện', 'Endpoint được ghi nhận qua bước tìm kiếm; chưa nói liệu Endpoint có thể được kiểm thử hay không.'],
+      ['Eligible', 'Đủ điều kiện', 'Endpoint phù hợp với tiêu chí và phạm vi của một loại phép thử.'],
+      ['Selected', 'Được chọn', 'Endpoint được đưa vào lựa chọn thực thi; chưa khẳng định yêu cầu kiểm thử đã chạy.'],
       ['Tested', 'Đã kiểm thử', 'Có phép thử đã thực sự được thực hiện; xem trạng thái từng phép thử để hiểu độ bao phủ.'],
     ],
   },
@@ -171,7 +171,7 @@ export default function IntroductionPage() {
           truy cập trái phép, lạm dụng hoặc làm suy giảm dịch vụ.
         </Typography>
         <BulletList items={[
-          'Xác thực: kiểm tra bạn là ai, ví dụ xác minh thông tin đăng nhập hoặc mã truy cập.',
+          'Xác thực: kiểm tra bạn là ai, ví dụ xác minh thông tin đăng nhập hoặc Token truy cập.',
           'Phân quyền: kiểm tra bạn có quyền thực hiện hành động này trên tài nguyên cụ thể hay không.',
           'Xác thực thành công không tự động đồng nghĩa với được phép đọc mọi dữ liệu; dịch vụ phía máy chủ cần kiểm tra quyền tại mỗi lần truy cập.',
         ]} />
@@ -181,14 +181,14 @@ export default function IntroductionPage() {
         <Typography color="text.secondary" sx={{ mb: 1.5 }}>
           Xác thực bị lỗi là lỗi trong cách hệ thống kiểm tra danh tính hoặc quản lý thông tin xác thực.
           Hậu quả có thể là truy cập trái phép hoặc chiếm dụng phiên. JWT (JSON Web Token) thường gồm
-          Phần đầu (kiểu mã/thuật toán), phần nội dung (các mệnh đề) và chữ ký (xác minh tính toàn vẹn).
+          Header (kiểu Token/thuật toán), phần nội dung (các Claim) và chữ ký (xác minh tính toàn vẹn).
           JWT không mặc định được mã hóa; payload thường có thể đọc được, nên không đặt bí mật vào đó.
         </Typography>
         <BulletList items={[
-          'Mã truy cập dùng để gọi API; mã làm mới có thể dùng để xin mã truy cập mới và cần được bảo vệ.',
+          'Token truy cập dùng để gọi API; Token làm mới có thể dùng để xin Token truy cập mới và cần được bảo vệ.',
           'exp quy định thời điểm hết hạn; iss xác định bên phát hành; aud xác định đối tượng nhận dự kiến.',
-          'Các tình huống cần xem xét: mã hết hạn vẫn được chấp nhận; chữ ký không được xác minh; thuật toán hoặc cấu hình xác minh sai; địa chỉ được cho là bảo vệ vẫn truy cập được khi thiếu mã hoặc dùng mã không hợp lệ.',
-          'Phòng ngừa: xác minh chữ ký và mệnh đề cần thiết, kiểm tra thời hạn, cấu hình thuật toán được phép một cách rõ ràng, và bảo vệ thông tin đăng nhập/mã.',
+          'Các tình huống cần xem xét: Token hết hạn vẫn được chấp nhận; chữ ký không được xác minh; thuật toán hoặc cấu hình xác minh sai; Endpoint được cho là bảo vệ vẫn truy cập được khi thiếu Token hoặc dùng Token không hợp lệ.',
+          'Phòng ngừa: xác minh chữ ký và Claim cần thiết, kiểm tra thời hạn, cấu hình thuật toán được phép một cách rõ ràng, và bảo vệ thông tin đăng nhập/Token.',
           'Một HTTP 200 đơn lẻ không đủ chứng minh lỗ hổng. Cần xem phản hồi, nội dung, trạng thái xác thực, đối chứng và bằng chứng cụ thể; lỗi cấu hình JWT khác nhau cũng không nên gộp thành một loại.',
         ]} />
         <Typography color="text.secondary" variant="body2" sx={{ mt: 2 }}>
@@ -206,7 +206,7 @@ export default function IntroductionPage() {
           {'GET /api/orders/1\nGET /api/orders/2'}
         </Box>
         <Typography color="text.secondary" sx={{ mt: 1.5 }}>
-          Đây chỉ là ví dụ minh họa, không khẳng định các địa chỉ này tồn tại trong mục tiêu. Nếu người dùng
+          Đây chỉ là ví dụ minh họa, không khẳng định các Endpoint này tồn tại trong mục tiêu. Nếu người dùng
           có thể đọc đơn hàng của người khác mà không có quyền, đó có thể là BOLA. Phòng ngừa bằng cách kiểm tra
           quyền sở hữu hoặc quyền truy cập ở dịch vụ phía máy chủ cho từng đối tượng; không dựa vào mã khó đoán để thay thế kiểm soát truy cập.
         </Typography>
@@ -224,7 +224,7 @@ export default function IntroductionPage() {
         </Typography>
         <BulletList items={[
           'Thiếu giới hạn phù hợp có thể cho phép lạm dụng API, làm suy giảm hiệu năng hoặc phát sinh chi phí tài nguyên.',
-          'Phòng ngừa: giới hạn theo người dùng, khóa API hoặc IP tùy ngữ cảnh; đặt ngưỡng riêng cho địa chỉ nhạy cảm; giám sát mức tiêu thụ.',
+          'Phòng ngừa: giới hạn theo người dùng, khóa API hoặc IP tùy ngữ cảnh; đặt ngưỡng riêng cho Endpoint nhạy cảm; giám sát mức tiêu thụ.',
           '“Không phát hiện giới hạn số yêu cầu trong phạm vi thử nghiệm” chỉ mô tả quan sát trong phạm vi đó, không tự xác nhận lỗ hổng. Trang tài liệu này không thực hiện kiểm thử tải.',
         ]} />
         <Typography color="text.secondary" variant="body2" sx={{ mt: 2 }}>
@@ -232,10 +232,10 @@ export default function IntroductionPage() {
         </Typography>
       </SectionCard>
 
-      <SectionCard id="gateway-bypass" title="E. Kiểm tra truy cập qua cổng trung gian">
+      <SectionCard id="gateway-bypass" title="E. Kiểm tra truy cập qua API Gateway">
         <Typography color="text.secondary" sx={{ mb: 1.5 }}>
           Cổng API nhận và định tuyến yêu cầu, đồng thời thường áp dụng xác thực, chính sách và kiểm soát truy cập.
-          Truy cập qua cổng trung gian là tình huống có thể gửi yêu cầu đến dịch vụ phía máy chủ bằng một đường
+          Truy cập qua API Gateway là tình huống có thể gửi yêu cầu đến dịch vụ phía máy chủ bằng một đường
           không được bảo vệ tương đương với đường qua cổng.
         </Typography>
         <Box component="pre" sx={{ p: 2, overflowX: 'auto', bgcolor: 'background.default', border: '1px solid', borderColor: 'divider', borderRadius: 1, color: 'primary.main' }}>
@@ -244,8 +244,8 @@ export default function IntroductionPage() {
         <Typography color="text.secondary" sx={{ mt: 1.5 }}>
           Nếu dịch vụ phía máy chủ mặc định tin rằng cổng đã làm mọi kiểm tra, đường truy cập khác có thể bỏ qua chính sách dự kiến.
           Phòng ngừa bằng cách hạn chế truy cập trực tiếp đến dịch vụ phía máy chủ, áp dụng kiểm soát phù hợp tại dịch vụ
-          và chỉ tin các phần đầu do thành phần đáng tin cậy thiết lập. Đây là tình huống kiến trúc cần bằng chứng;
-          không mặc định mọi dịch vụ hoặc địa chỉ đều có thể truy cập trực tiếp. Kiểm tra truy cập qua cổng trung gian
+          và chỉ tin các Header do thành phần đáng tin cậy thiết lập. Đây là tình huống kiến trúc cần bằng chứng;
+          không mặc định mọi dịch vụ hoặc Endpoint đều có thể truy cập trực tiếp. Kiểm tra truy cập qua API Gateway
           không được trình bày ở đây như một mục riêng của OWASP - Top 10 bảo mật API 2023.
         </Typography>
       </SectionCard>
@@ -256,10 +256,10 @@ export default function IntroductionPage() {
           Các giá trị này là giới hạn quét, không thay đổi phạm vi được phép hoặc làm cho mục tiêu an toàn hơn.
         </Typography>
         <BulletList items={[
-          'JWT / Xác thực: ngân sách địa chỉ JWT giới hạn số nhóm địa chỉ được ưu tiên khi quét tiêu chuẩn. Danh sách cho phép có thể giới hạn theo phương thức và đường dẫn. Quét đầy đủ không dùng ngưỡng này.',
+          'JWT / Xác thực: ngân sách Endpoint JWT giới hạn số nhóm Endpoint được ưu tiên khi quét tiêu chuẩn. Danh sách cho phép có thể giới hạn theo phương thức và đường dẫn. Quét đầy đủ không dùng ngưỡng này.',
           'BOLA: ngân sách yêu cầu bổ sung giới hạn số yêu cầu dùng để xem quan hệ đối tượng. Kết quả thụ động chỉ là dấu hiệu, chưa phải lỗ hổng.',
-          'Giới hạn số yêu cầu: số yêu cầu tối đa mỗi lượt quét giới hạn tổng yêu cầu đợt cao và dữ liệu nền gửi đến địa chỉ đủ điều kiện. Không thấy HTTP 429 trong giới hạn thử nghiệm không chứng minh hệ thống không có giới hạn.',
-          'Kiểm tra truy cập qua cổng trung gian: khoảng cổng chỉ dùng cho quét tiêu chuẩn. Quét đầy đủ quét cổng 1-65.535. Chọn khoảng nhỏ, chỉ trong phạm vi được phép; quét nhiều cổng sẽ lâu hơn.',
+          'Giới hạn số yêu cầu: số yêu cầu tối đa mỗi lượt quét giới hạn tổng yêu cầu đợt cao và Baseline gửi đến Endpoint đủ điều kiện. Không thấy HTTP 429 trong giới hạn thử nghiệm không chứng minh hệ thống không có giới hạn.',
+          'Kiểm tra truy cập qua API Gateway: khoảng cổng chỉ dùng cho quét tiêu chuẩn. Quét đầy đủ quét cổng 1-65.535. Chọn khoảng nhỏ, chỉ trong phạm vi được phép; quét nhiều cổng sẽ lâu hơn.',
           'Tìm API: Tìm tệp giới hạn số đường dẫn trong danh sách và số yêu cầu/lưu lượng. Kiterunner mặc định quét 200 đường dẫn và có thể giới hạn theo danh sách đang chọn. Khi mục tiêu nội bộ tìm thấy nguồn API khác, nguồn mục tiêu dùng đường dẫn tích hợp sẵn của Kiterunner; danh sách cài đặt vẫn dùng cho nguồn API. Thêm hoặc sửa file .txt trong thư mục tìm kiếm/danh sách rồi nhấn Làm mới danh sách.',
           'Chỉ quét mục tiêu mà tổ chức đã cấp phép. Cài đặt không thay đổi phạm vi được phép.',
         ]} />
@@ -267,18 +267,18 @@ export default function IntroductionPage() {
 
       <SectionCard id="reading-results" title="F. Cách đọc kết quả MicroScan">
         <Typography color="text.secondary" sx={{ mb: 1.5 }}>
-          Báo cáo tách riêng địa chỉ được tìm thấy, đủ điều kiện, được chọn và đã kiểm tra.
-          Bước tìm địa chỉ cũng có trạng thái xác minh; danh mục có thể ghi trạng thái bảo mật là đã kiểm tra hoặc bị bỏ qua.
+          Báo cáo tách riêng Endpoint được tìm thấy, đủ điều kiện, được chọn và đã kiểm tra.
+          Bước tìm Endpoint cũng có trạng thái xác minh; danh mục có thể ghi trạng thái bảo mật là đã kiểm tra hoặc bị bỏ qua.
         </Typography>
         <BulletList items={[
-          'Được tìm thấy: địa chỉ đã ghi nhận trong danh mục; việc tìm thấy không đồng nghĩa có lỗ hổng.',
-          'Đủ điều kiện: địa chỉ phù hợp với tiêu chí của phép thử và phạm vi hiện tại. Đủ điều kiện chưa có nghĩa đã được chọn hoặc đã gửi yêu cầu.',
-          'Được chọn: địa chỉ đã đưa vào danh sách chạy. Có thể bị giới hạn theo nhóm, địa chỉ hoặc chính sách quét; được chọn không tự chứng minh yêu cầu đã chạy.',
+          'Được tìm thấy: Endpoint đã ghi nhận trong danh mục; việc tìm thấy không đồng nghĩa có lỗ hổng.',
+          'Đủ điều kiện: Endpoint phù hợp với tiêu chí của phép thử và phạm vi hiện tại. Đủ điều kiện chưa có nghĩa đã được chọn hoặc đã gửi yêu cầu.',
+          'Được chọn: Endpoint đã đưa vào danh sách chạy. Có thể bị giới hạn theo nhóm, Endpoint hoặc chính sách quét; được chọn không tự chứng minh yêu cầu đã chạy.',
           'Đã kiểm tra: có phép thử thực sự đã chạy. Hãy xem số phép thử hoàn tất, bị bỏ qua, chưa đủ dữ liệu, gặp lỗi và trạng thái từng phép thử để đánh giá phạm vi.',
           'Kết quả: mỗi kết quả có trạng thái và bằng chứng riêng. Báo cáo phân biệt đã xác nhận và cần xem lại. Endpoint được tìm thấy hoặc được chọn không tự trở thành kết quả.',
-          'Địa chỉ có thể chưa được thử vì ngoài phạm vi, đường dẫn động chưa giải quyết, thiếu điều kiện, không phù hợp tiêu chí, bị giới hạn lựa chọn hoặc bị bỏ qua theo chính sách an toàn.',
-          'HTTP 401/403 không tự chứng minh địa chỉ an toàn hoặc không tồn tại. Chúng chỉ là phản hồi cần được hiểu cùng ngữ cảnh và bằng chứng.',
-          'Chưa đủ dữ liệu nghĩa là chưa đủ bằng chứng để kết luận. Bị bỏ qua nghĩa là phép thử chưa chạy, không phải địa chỉ an toàn.',
+          'Endpoint có thể chưa được thử vì ngoài phạm vi, đường dẫn động chưa giải quyết, thiếu điều kiện, không phù hợp tiêu chí, bị giới hạn lựa chọn hoặc bị bỏ qua theo chính sách an toàn.',
+          'HTTP 401/403 không tự chứng minh Endpoint an toàn hoặc không tồn tại. Chúng chỉ là phản hồi cần được hiểu cùng ngữ cảnh và bằng chứng.',
+          'Chưa đủ dữ liệu nghĩa là chưa đủ bằng chứng để kết luận. Bị bỏ qua nghĩa là phép thử chưa chạy, không phải Endpoint an toàn.',
           'Kết luận chỉ dựa trên phép thử đã chạy và bằng chứng thu được. Không phát hiện trong phần đã kiểm tra không chứng minh toàn bộ hệ thống an toàn.',
         ]} />
       </SectionCard>

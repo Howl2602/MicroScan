@@ -572,8 +572,13 @@ class GatewayBypass:
             and not direct_response.get("access_denied")
         ):
             return (
-                "confirmed",
-                "The Gateway denied the anonymous request while the direct service returned non-empty structured data.",
+                "potential",
+                (
+                    "The Gateway denied the anonymous request while the direct service "
+                    "returned non-empty structured data. This was observed from the "
+                    "scanner environment; external reachability and authorization impact "
+                    "remain unverified."
+                ),
             )
         if (
             gateway_response.get("access_denied")
@@ -967,6 +972,15 @@ class GatewayBypass:
                             "query_parameters": endpoint["query_parameters"],
                             "status": status,
                             "reason": reason,
+                            "execution_status": "completed",
+                            "finding_status": status,
+                            "coverage_status": "tested",
+                            "network_scope": {
+                                "tested_from": "scanner_environment",
+                                "external_reachability_established": False,
+                                "gateway_origin": endpoint["gateway"]["origin"],
+                                "backend_origin": service["origin"],
+                            },
                             "comparison": self._compare_responses(
                                 gateway_response,
                                 direct_response,

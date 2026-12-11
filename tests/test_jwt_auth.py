@@ -1477,6 +1477,10 @@ class AuthenticationTestTests(unittest.TestCase):
             "Partially tested",
         )
         self.assertEqual(
+            report["endpoint_assessments"][0]["coverage_status"],
+            "partial",
+        )
+        self.assertEqual(
             report["summary"]["overall_conclusion"]["code"],
             "inconclusive",
         )
@@ -1503,9 +1507,23 @@ class AuthenticationTestTests(unittest.TestCase):
             report["endpoint_assessments"][0]["assessment"],
             "Partially tested",
         )
+        expired_case = next(
+            case
+            for case in result["test_cases"]
+            if case["test_case"] == "expired_token"
+        )
+        self.assertEqual(expired_case["reason"], "No request sent.")
         self.assertIn(
             "Expired-token probing is not implemented",
-            report["endpoint_assessments"][0]["reason"],
+            expired_case["limitation"],
+        )
+        self.assertIn(
+            "Expired-token probing is not implemented",
+            result["limitations"][0],
+        )
+        self.assertIn(
+            "Expired-token probing is not implemented",
+            report["test_results"][0]["limitations"][0],
         )
 
     def test_case_classification_reports_potential_from_protected_data_signal(self):
@@ -1639,6 +1657,59 @@ class AuthenticationTestTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "potential")
         self.assertNotIn("lab-user", str(result["evidence"]))
+        without_token_case = next(
+            case
+            for case in result["test_cases"]
+            if case["test_case"] == "without_token"
+        )
+        self.assertEqual(
+            without_token_case["evidence"]["authentication_removed"],
+            [
+                "Authorization",
+                "Cookie",
+                "API Key",
+                "configured authentication mechanism",
+            ],
+        )
+        self.assertIn(
+            "All authentication removed",
+            without_token_case["request_condition"],
+        )
+
+    def test_authentication_removal_evidence_is_preserved_in_case_result(self):
+        case = AuthenticationTest._case_result(
+            "without_token",
+            "GET",
+            "/api/me",
+            "All authentication removed.",
+            {
+                "status_code": 200,
+                "response_is_json": True,
+                "body_available": True,
+                "resource_records_observed": True,
+                "resource_record_samples": [
+                    {"path": "$.user", "fields": {"id": "<redacted:number>"}}
+                ],
+                "authentication_removed": [
+                    "Authorization",
+                    "Cookie",
+                    "API Key",
+                    "configured authentication mechanism",
+                ],
+            },
+        )
+
+        self.assertEqual(case["finding_status"], "potential")
+        self.assertEqual(case["coverage_status"], "tested")
+        self.assertEqual(
+            case["evidence"]["authentication_removed"],
+            [
+                "Authorization",
+                "Cookie",
+                "API Key",
+                "configured authentication mechanism",
+            ],
+        )
 
     def test_unknown_statuses_are_inconclusive(self):
         with patch.object(
@@ -2809,6 +2880,10 @@ class PentestReportTests(unittest.TestCase):
         self.assertIn("evidence", report["findings"][0])
         self.assertTrue(report["findings"][0]["recommendation"])
         self.assertEqual(report["findings"][0]["severity"], None)
+        self.assertEqual(report["findings"][0]["execution_status"], "completed")
+        self.assertEqual(report["findings"][0]["finding_status"], "confirmed")
+        self.assertEqual(report["findings"][0]["coverage_status"], "tested")
+        self.assertEqual(report["findings"][0]["confidence"], "high")
 
     def test_findings_include_offline_remediation_and_retest_guidance(self):
         report = build_pentest_report(

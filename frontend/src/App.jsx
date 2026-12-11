@@ -247,7 +247,7 @@ export function ApiTreeNode({ node, depth = 0 }) {
             {name === 'Tên máy chủ chưa xác định' || /^https?:\/\//i.test(name)
               ? `🌐 ${name}`
               : `📁 /${name}`}
-            {' '}({countEndpoints(item)} địa chỉ)
+            {' '}({countEndpoints(item)} Endpoint)
           </Box>
 
           {(Array.isArray(item.endpoints) ? item.endpoints : []).map((endpoint, index) => {
@@ -455,14 +455,14 @@ function DiscoveryResultsTable({ results }) {
         </TableHead>
         <TableBody>
           {results.length === 0 ? (
-            <TableRow><TableCell colSpan={7} align="center">Lượt quét này chưa tìm thấy địa chỉ nào.</TableCell></TableRow>
+            <TableRow><TableCell colSpan={7} align="center">Lượt quét này chưa tìm thấy Endpoint nào.</TableCell></TableRow>
           ) : results.map((item, index) => (
             <TableRow key={`${item.method}-${item.url}-${index}`}>
               <TableCell sx={{ maxWidth: 360, overflowWrap: 'anywhere' }}>
                 {item.discovered_path ?? item.url ?? item.template ?? '-'}
                 {item.resolved_url && item.resolved_url !== item.url && (
                   <Typography display="block" variant="caption" color="text.secondary">
-                    Địa chỉ đầy đủ: {item.resolved_url}
+                    Endpoint đầy đủ: {item.resolved_url}
                   </Typography>
                 )}
               </TableCell>
@@ -544,11 +544,11 @@ function DiscoveryResultsTable({ results }) {
 function DiscoveryCategoryFilter({ id, value, onChange }) {
   return (
     <FormControl size="small" sx={{ minWidth: 190 }}>
-      <InputLabel id={`${id}-label`}>Nhóm địa chỉ</InputLabel>
+      <InputLabel id={`${id}-label`}>Nhóm Endpoint</InputLabel>
       <Select
         labelId={`${id}-label`}
         value={value}
-        label="Nhóm địa chỉ"
+        label="Nhóm Endpoint"
         onChange={(event) => onChange(event.target.value)}
       >
         <MenuItem value="all">Tất cả</MenuItem>
@@ -565,7 +565,7 @@ function EndpointAssessments({ assessments, findings = [] }) {
   if (assessments.length === 0) {
     return (
       <Typography color="text.secondary" sx={{ mt: 2 }}>
-        Lượt quét này chưa có kết quả kiểm tra địa chỉ.
+        Lượt quét này chưa có kết quả kiểm tra Endpoint.
       </Typography>
     )
   }
@@ -708,13 +708,13 @@ function RateLimitResults({ assessments, summary }) {
       </Typography>
       {items.length === 0 ? (
         <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
-          Không có địa chỉ GET phù hợp được kiểm tra giới hạn số yêu cầu.
+          Không có Endpoint GET phù hợp được kiểm tra giới hạn số yêu cầu.
         </Typography>
       ) : (
         <Table size="small" sx={{ mt: 1 }}>
           <TableHead>
             <TableRow>
-              <TableCell>Địa chỉ</TableCell>
+              <TableCell>Endpoint</TableCell>
               <TableCell>Đánh giá</TableCell>
               <TableCell>Yêu cầu / mã HTTP</TableCell>
               <TableCell>Tiêu đề giới hạn số yêu cầu</TableCell>
@@ -909,7 +909,7 @@ function GatewayBypassResults({ report }) {
   return (
     <Box sx={{ mt: 2 }}>
       <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-        Kiểm tra truy cập qua cổng trung gian
+        Kiểm tra truy cập qua API Gateway
       </Typography>
       {report?.reason && (
         <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
@@ -918,7 +918,7 @@ function GatewayBypassResults({ report }) {
       )}
       {report?.gateway_origins?.length > 0 && (
         <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
-          Các địa chỉ đầu vào và địa chỉ tìm thấy được xem là cổng trung gian:{' '}
+          Các Endpoint đầu vào và Endpoint tìm thấy được xem là API Gateway:{' '}
           {report.gateway_origins
             .map((origin) => `${origin.origin} (cổng ${origin.port})`)
             .join(', ')}
@@ -927,13 +927,13 @@ function GatewayBypassResults({ report }) {
       {report?.port_range && (
         <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
           Phạm vi cổng {report.port_range.start}-{report.port_range.end}; đã quét{' '}
-          {report.ports_scanned ?? 0} cổng dịch vụ không phải cổng trung gian.
+          {report.ports_scanned ?? 0} cổng dịch vụ không phải API Gateway.
         </Typography>
       )}
       {report?.excluded_service_origins?.length > 0 && (
         <Box component="details" sx={{ mt: 1 }}>
           <Box component="summary" sx={{ cursor: 'pointer' }}>
-            Các địa chỉ dịch vụ bị loại trừ ({report.excluded_service_origins.length})
+            Các Endpoint dịch vụ bị loại trừ ({report.excluded_service_origins.length})
           </Box>
           <Box component="pre" sx={technicalEvidenceStyle}>
             {JSON.stringify(report.excluded_service_origins, null, 2)}
@@ -942,7 +942,7 @@ function GatewayBypassResults({ report }) {
       )}
       {services.length === 0 ? (
         <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
-          Không tìm thấy địa chỉ dịch vụ nào được xác minh từ các đường dẫn đã khám phá.
+          Không tìm thấy Endpoint dịch vụ nào được xác minh từ các đường dẫn đã khám phá.
         </Typography>
       ) : (
         services.map((service) => (
@@ -989,7 +989,7 @@ function GatewayBypassResults({ report }) {
       )}
       {report?.skipped_endpoints?.length > 0 && (
         <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
-          Địa chỉ bị bỏ qua: {report.skipped_endpoints
+          Endpoint bị bỏ qua: {report.skipped_endpoints
             .map((endpoint) => `${endpoint.method} ${endpoint.path}: ${localizeReportText(endpoint.reason)}`)
             .join(' · ')}
         </Typography>
@@ -1004,15 +1004,15 @@ function findingDescription(name = '') {
     return 'Có thể truy cập dữ liệu của người khác nếu hệ thống chưa kiểm tra quyền trên từng đối tượng.'
   }
   if (normalized.includes('jwt') || normalized.includes('authentication') || normalized.includes('auth') || normalized.includes('token') || normalized.includes('unauthenticated')) {
-    return 'Địa chỉ này có thể trả dữ liệu được bảo vệ dù thông tin đăng nhập chưa được kiểm tra đúng cách.'
+    return 'Endpoint này có thể trả dữ liệu được bảo vệ dù thông tin đăng nhập chưa được kiểm tra đúng cách.'
   }
   if (normalized.includes('rate limit') || normalized.includes('throttl')) {
-    return 'Địa chỉ này có thể chưa giới hạn số yêu cầu trong điều kiện đã kiểm tra.'
+    return 'Endpoint này có thể chưa giới hạn số yêu cầu trong điều kiện đã kiểm tra.'
   }
   if (normalized.includes('gateway')) {
-    return 'Có thể truy cập dịch vụ trực tiếp mà không đi qua cổng trung gian.'
+    return 'Có thể truy cập dịch vụ trực tiếp mà không đi qua API Gateway.'
   }
-  return 'Lượt quét ghi nhận dấu hiệu có thể liên quan đến vấn đề bảo mật tại địa chỉ này.'
+  return 'Lượt quét ghi nhận dấu hiệu có thể liên quan đến vấn đề bảo mật tại Endpoint này.'
 }
 
 export function FindingDetail({ findings, endpointAssessments, target, onClose }) {
@@ -1027,11 +1027,36 @@ export function FindingDetail({ findings, endpointAssessments, target, onClose }
     : statuses[0] === 'confirmed'
       ? 'Đã xác nhận'
       : 'Cần kiểm tra lại'
-  const identityEvidence = findings
-    .map((item) => item.evidence?.identifier_comparison ?? item.evidence?.owner_identity_evidence)
-    .filter(Boolean)
+  const identityEvidence = findings.flatMap((item) => [
+    item.evidence?.identifier_comparison
+      ? { identifier_comparison: item.evidence.identifier_comparison }
+      : null,
+    item.evidence?.owner_identity_evidence ?? null,
+  ]).filter(Boolean)
   const isGatewayBypass = findings.some((item) => item.test_case === 'gateway_bypass')
   const isRateLimit = findings.some((item) => item.test_case === 'controlled_burst')
+  const findingStatus = finding.finding_status ?? finding.status
+  const executionStatus = finding.execution_status ?? 'completed'
+  const coverageStatus = finding.coverage_status ?? 'tested'
+  const findingStatusLabel = findingStatus === 'confirmed'
+    ? 'Đã xác nhận'
+    : findingStatus === 'potential'
+      ? 'Cần kiểm tra lại'
+      : localizeReportText(findingStatus)
+  const executionStatusLabel = executionStatus === 'completed'
+    ? 'Đã hoàn tất'
+    : executionStatus === 'error'
+      ? 'Gặp lỗi'
+      : executionStatus === 'not_implemented'
+        ? 'Chưa triển khai'
+        : localizeReportText(executionStatus)
+  const coverageStatusLabel = coverageStatus === 'tested'
+    ? 'Đã kiểm tra'
+    : coverageStatus === 'partial'
+      ? 'Kiểm tra một phần'
+      : coverageStatus === 'not_tested'
+        ? 'Chưa kiểm tra'
+        : localizeReportText(coverageStatus)
 
   return (
     <Card id="finding-detail" sx={{ mt: 3, scrollMarginTop: 16 }}>
@@ -1080,11 +1105,17 @@ export function FindingDetail({ findings, endpointAssessments, target, onClose }
         ))}
         <Typography variant="subtitle2" sx={{ mt: 2 }}>Trạng thái kiểm thử và phạm vi</Typography>
         <Typography variant="body2" color="text.secondary">
-          {isGatewayBypass
-            ? `Kết quả kiểm tra: ${statusLabel}. Bài kiểm tra so sánh phản hồi qua cổng trung gian với truy cập trực tiếp đến dịch vụ nội bộ.`
-            : isRateLimit
-              ? `Kết quả kiểm tra: ${statusLabel}. Bài kiểm tra gửi một nhóm dữ liệu nền rồi một nhóm đợt yêu cầu để xem địa chỉ có giới hạn số yêu cầu hay không.`
-              : `Trạng thái: ${statusLabel}. Kết quả kiểm tra địa chỉ: ${localizeReportText(endpoint?.assessment ?? 'Not reported')}.${endpoint?.reason ? ` - ${localizeReportText(endpoint.reason)}` : ''}`}
+          Mức xác nhận finding: {findingStatusLabel}. Trạng thái thực thi: {executionStatusLabel}. Phạm vi kiểm thử finding: {coverageStatusLabel}.
+        </Typography>
+        {!isGatewayBypass && !isRateLimit && (
+          <Typography variant="body2" color="text.secondary">
+            Phạm vi kiểm thử Endpoint: {localizeReportText(endpoint?.coverage_status ?? endpoint?.assessment ?? 'Not reported')}.
+            {endpoint?.reason ? ` ${localizeReportText(endpoint.reason)}` : ''}
+          </Typography>
+        )}
+        <Typography variant="body2" color="text.secondary">
+          Mức độ nghiêm trọng: {finding.severity ? localizeReportText(finding.severity) : 'Chưa xác định'}.
+          {' '}Độ tin cậy: {finding.confidence ? localizeReportText(finding.confidence) : 'Chưa xác định'}.
         </Typography>
         <Typography variant="body2" color="text.secondary">
           Loại kiểm tra:{' '}
@@ -1115,12 +1146,9 @@ export function FindingDetail({ findings, endpointAssessments, target, onClose }
         <Typography variant="subtitle2" sx={{ mt: 2 }}>Khuyến nghị khắc phục</Typography>
         {findings.map((item, index) => (
           <Box key={`${item.test_case}-recommendation-${index}`} sx={{ mb: 1.5 }}>
-            <Typography variant="body2">
-              {localizeReportText(item.recommendation || 'Review and enforce the intended authorization policy.')}
-            </Typography>
             {item.remediation && (
               <Box sx={{ mt: 1, p: 1.5, border: '1px solid #334155', borderRadius: 1 }}>
-                <Typography variant="subtitle2">Gợi ý khắc phục</Typography>
+                <Typography variant="subtitle2">Khuyến nghị khắc phục</Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                   {localizeReportText(item.remediation.root_cause)}
                 </Typography>
@@ -1142,13 +1170,23 @@ export function FindingDetail({ findings, endpointAssessments, target, onClose }
                   ))}
                 </Box>
                 <Typography color="text.secondary" variant="caption" display="block" sx={{ mt: 1 }}>
-                  Mức ưu tiên đề xuất: {localizeReportPriority(item.remediation.suggested_priority)}.{' '}
-                  {localizeReportText(item.remediation.limitation)} {localizeReportText(item.remediation.note)}
+                  Mức ưu tiên xử lý: {localizeReportPriority(item.remediation.suggested_priority)}.{' '}
+                  {localizeReportText(item.remediation.limitation)}
                 </Typography>
               </Box>
             )}
+            {!item.remediation && item.recommendation && (
+              <Typography variant="body2">
+                {localizeReportText(item.recommendation)}
+              </Typography>
+            )}
           </Box>
         ))}
+        {findings.some((item) => item.remediation?.note) && (
+          <Typography color="text.secondary" variant="caption" display="block" sx={{ mt: 1 }}>
+            Lưu ý chung: {localizeReportText(findings.find((item) => item.remediation?.note)?.remediation.note)}
+          </Typography>
+        )}
         {target && (
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 2 }}>
             Hệ thống được kiểm tra: {target}
@@ -1255,7 +1293,7 @@ export function FindingGroups({ findings, onSelect, onCollapse, selectedFinding 
                 />
                 {assessedSeverity && <Chip label={localizeReportPriority(assessedSeverity)} size="small" variant="outlined" />}
                 <Typography component="span" variant="body2" color="text.secondary">
-                  {endpoints.size} địa chỉ bị ảnh hưởng
+                  {endpoints.size} Endpoint bị ảnh hưởng
                 </Typography>
               </Box>
               <Typography display="block" variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
@@ -1339,7 +1377,7 @@ function ReportOverview({ summary, target, findings, fileDiscoveryError }) {
           : 'info'
   const conclusionText = {
     vulnerabilities_confirmed:
-      `Đã xác nhận ${confirmed} vấn đề. Xem bên dưới để biết địa chỉ nào bị ảnh hưởng.`,
+      `Đã xác nhận ${confirmed} vấn đề. Xem bên dưới để biết Endpoint nào bị ảnh hưởng.`,
     potential_vulnerabilities_found:
       `Có ${potential} kết quả cần xem lại. Chưa thể khẳng định đây là lỗ hổng.`,
     scan_failed:
@@ -1380,7 +1418,7 @@ function ReportOverview({ summary, target, findings, fileDiscoveryError }) {
         ))}
       </Box>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-        Đã quét {tested ?? 0} trên {discovered ?? 0} địa chỉ tìm thấy. Phần chưa quét không nằm trong kết quả.
+        Đã quét {tested ?? 0} trên {discovered ?? 0} Endpoint tìm thấy. Phần chưa quét không nằm trong kết quả.
       </Typography>
     </Box>
   )
@@ -1391,17 +1429,17 @@ function ExecutiveSummary({ summary }) {
   const metrics = [
     ['Vấn đề đã xác nhận', summary.confirmed_findings ?? 0],
     ['Vấn đề cần kiểm tra lại', summary.potential_findings ?? 0],
-    ['Địa chỉ tìm thấy', summary.discovered_endpoints ?? 0],
-    ['Địa chỉ tìm thấy duy nhất', summary.unique_discovery_endpoints ?? 0],
+    ['Endpoint tìm thấy', summary.discovered_endpoints ?? 0],
+    ['Endpoint tìm thấy duy nhất', summary.unique_discovery_endpoints ?? 0],
     ['Bản ghi tìm kiếm', summary.discovery_inventory_records ?? summary.discovery_inventory_endpoints ?? 0],
-    ['Địa chỉ đủ điều kiện kiểm tra', summary.security_input_endpoints ?? 0],
-    ['Địa chỉ được chọn', summary.selected_endpoints ?? 0],
-    ['Địa chỉ đã gửi yêu cầu kiểm tra', summary.attempted_endpoints ?? 0],
-    ['Địa chỉ đã kiểm tra', summary.tested_endpoints ?? 0],
-    ['Địa chỉ bị bỏ qua khi tìm kiếm', summary.discovery_skipped_endpoints ?? 0],
-    ['Địa chỉ mới kiểm tra một phần', summary.partially_tested_endpoints ?? 0],
-    ['Địa chỉ chưa đủ thông tin', summary.inconclusive_endpoints ?? 0],
-    ['Địa chỉ chưa kiểm tra / bị bỏ qua', summary.untested_endpoints ?? 0],
+    ['Endpoint đủ điều kiện kiểm tra', summary.security_input_endpoints ?? 0],
+    ['Endpoint được chọn', summary.selected_endpoints ?? 0],
+    ['Endpoint đã gửi yêu cầu kiểm tra', summary.attempted_endpoints ?? 0],
+    ['Endpoint đã kiểm tra', summary.tested_endpoints ?? 0],
+    ['Endpoint bị bỏ qua khi tìm kiếm', summary.discovery_skipped_endpoints ?? 0],
+    ['Endpoint mới kiểm tra một phần', summary.partially_tested_endpoints ?? 0],
+    ['Endpoint chưa đủ thông tin', summary.inconclusive_endpoints ?? 0],
+    ['Endpoint chưa kiểm tra / bị bỏ qua', summary.untested_endpoints ?? 0],
     ['Phép thử đã thực hiện', summary.test_cases_attempted ?? 0],
     ['Yêu cầu kiểm tra JWT đã gửi', summary.request_count ?? 0],
     ['Không phát hiện vấn đề trong phép thử', summary.not_detected_test_cases ?? 0],
@@ -1452,7 +1490,7 @@ function ExecutiveSummary({ summary }) {
         ))}
       </Box>
       <Typography color="text.secondary" variant="body2" sx={{ mt: 2 }}>
-        Địa chỉ tìm thấy: {summary.discovered_endpoints ?? 0}. Phạm vi: {localizeReportText(summary.scope ?? 'Not reported.')}
+        Endpoint tìm thấy: {summary.discovered_endpoints ?? 0}. Phạm vi: {localizeReportText(summary.scope ?? 'Not reported.')}
       </Typography>
       <Typography color="text.secondary" variant="body2">
         Số yêu cầu: {localizeReportText(summary.request_count_scope ?? 'Request scope not reported.')}
@@ -1477,7 +1515,7 @@ function ExecutiveSummary({ summary }) {
               : 'không có'}.
             {' '}Kết quả gửi yêu cầu: {localizeReportText(summary.jwt_authentication_workflow.login_attempt_status)}.
             {' '}Kết quả xác thực: {localizeReportText(summary.jwt_authentication_workflow.authentication_result)}.
-            {' '}            Tìm thấy mã/phiên đăng nhập: {summary.jwt_authentication_workflow.token_or_session_detected ? 'có' : 'không'}.
+            {' '}            Tìm thấy Token/phiên đăng nhập: {summary.jwt_authentication_workflow.token_or_session_detected ? 'có' : 'không'}.
           </Typography>
           {summary.jwt_authentication_workflow.selected_login_evidence_source?.length > 0 && (
             <Typography color="text.secondary" variant="body2">
@@ -1741,7 +1779,7 @@ function App() {
       try {
         jwtAllowlist = JSON.parse(jwtAllowlistText)
         if (!Array.isArray(jwtAllowlist)) {
-          throw new Error('Danh sách địa chỉ JWT phải là một mảng JSON.')
+          throw new Error('Danh sách Endpoint JWT phải là một mảng JSON.')
         }
         const invalid = jwtAllowlist.find((entry) =>
           !entry
@@ -1755,7 +1793,7 @@ function App() {
           throw new Error('Mỗi mục trong danh sách JWT phải dùng phương thức HTTP được hỗ trợ và bắt đầu bằng /.')
         }
       } catch (caughtError) {
-        setError(localizeErrorText(caughtError.message) || 'Danh sách địa chỉ JWT không phải JSON hợp lệ.')
+        setError(localizeErrorText(caughtError.message) || 'Danh sách Endpoint JWT không phải JSON hợp lệ.')
         return
       }
     }
@@ -2069,9 +2107,9 @@ function App() {
       >
         <Typography variant="h4" sx={{ fontWeight: 700, mb: 1, color: '#E5E7EB' }}>
           {activePage === 'Dashboard' && 'Tổng quan bảo mật'}
-          {activePage === 'Scan' && 'Khám phá địa chỉ'}
+          {activePage === 'Scan' && 'Khám phá Endpoint'}
           {activePage === 'File Discovery' && 'Khám phá file'}
-          {activePage === 'API Map' && 'Sơ đồ địa chỉ API'}
+          {activePage === 'API Map' && 'Sơ đồ Endpoint API'}
           {activePage === 'Reports' && 'Báo cáo quét'}
           {activePage === 'Settings' && 'Cài đặt'}
           {activePage === 'Introduction' && 'Hướng dẫn'}
@@ -2079,9 +2117,9 @@ function App() {
 
         <Typography sx={{ mb: 4, color: '#94A3B8' }}>
           {activePage === 'Dashboard' && 'Máy quét bảo mật web và vi dịch vụ'}
-          {activePage === 'Scan' && 'Khám phá địa chỉ API bằng Kiterunner'}
+          {activePage === 'Scan' && 'Khám phá Endpoint API bằng Kiterunner'}
           {activePage === 'File Discovery' && 'Tìm file phổ biến và phân tích JavaScript'}
-          {activePage === 'API Map' && 'Trực quan hóa địa chỉ theo đường dẫn và phương thức'}
+          {activePage === 'API Map' && 'Trực quan hóa Endpoint theo đường dẫn và phương thức'}
           {activePage === 'Reports' && 'Xem lại các kết quả quét'}
           {activePage === 'Settings' && 'Cấu hình máy quét'}
           {activePage === 'Introduction' && 'Tìm hiểu bảo mật API và cách đọc kết quả'}
@@ -2100,7 +2138,7 @@ function App() {
             <Box sx={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
               <Card sx={{ flex: '1 1 180px' }}>
                 <CardContent>
-                  <Typography color="text.secondary">Địa chỉ API</Typography>
+                  <Typography color="text.secondary">Endpoint API</Typography>
                   <Typography variant="h3" sx={{ mt: 1, fontWeight: 700 }}>
                     {endpointSummary.total}
                   </Typography>
@@ -2114,7 +2152,7 @@ function App() {
                     {totalPotentialFindings}
                   </Typography>
                   <Typography color="text.secondary" variant="body2">
-                    Từ các phép thử đã chạy; còn {summary.untested_endpoints ?? 0} địa chỉ tìm thấy chưa được kiểm tra.
+                    Từ các phép thử đã chạy; còn {summary.untested_endpoints ?? 0} Endpoint tìm thấy chưa được kiểm tra.
                   </Typography>
                 </CardContent>
               </Card>
@@ -2135,7 +2173,7 @@ function App() {
                   Tóm tắt tìm kiếm
                 </Typography>
                 <Typography color="text.secondary">
-                  Tìm thấy {endpointSummary.auth} địa chỉ xác thực, {endpointSummary.resource} địa chỉ tài nguyên và tổng cộng {endpointSummary.total} địa chỉ.
+                  Tìm thấy {endpointSummary.auth} Endpoint xác thực, {endpointSummary.resource} Endpoint tài nguyên và tổng cộng {endpointSummary.total} Endpoint.
                 </Typography>
               </CardContent>
             </Card>
@@ -2172,7 +2210,7 @@ function App() {
                   Tùy chọn quét - {scanMode === 'full' ? 'Quét đầy đủ' : 'Quét tiêu chuẩn'} ·{' '}
                   {selectedModuleCount > 0
                     ? `${selectedModuleCount} nhóm kiểm tra`
-                    : 'Chỉ tìm địa chỉ'}
+                    : 'Chỉ tìm Endpoint'}
                 </Box>
                 <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', mt: 1 }}>
                   <FormControl sx={{ minWidth: 180 }}>
@@ -2201,7 +2239,7 @@ function App() {
                         ['jwt_authentication', 'JWT / Xác thực'],
                         ['bola', 'BOLA'],
                         ['rate_limit', 'Giới hạn số yêu cầu'],
-                        ['gateway_bypass', 'Kiểm tra truy cập qua cổng trung gian'],
+                        ['gateway_bypass', 'Kiểm tra truy cập qua API Gateway'],
                       ].map(([module, label]) => (
                         <FormControlLabel
                           key={module}
@@ -2223,7 +2261,7 @@ function App() {
                       ))}
                     </Box>
                     <Typography color="text.secondary" variant="caption">
-                      Bước tìm địa chỉ luôn được chạy. Đăng nhập và phiên dùng chung khi cần.
+                      Bước tìm Endpoint luôn được chạy. Đăng nhập và phiên dùng chung khi cần.
                     </Typography>
                   </Box>
                 </Box>
@@ -2322,19 +2360,19 @@ function App() {
                       jwt_authentication: 'JWT / Xác thực',
                       bola: 'BOLA',
                       rate_limit: 'Giới hạn số yêu cầu',
-                      gateway_bypass: 'Kiểm tra truy cập qua cổng trung gian',
+                      gateway_bypass: 'Kiểm tra truy cập qua API Gateway',
                     })[module] ?? module)
-                    .join(', ') || 'Chỉ tìm địa chỉ'],
+                    .join(', ') || 'Chỉ tìm Endpoint'],
                   ['Bản ghi tìm kiếm', summary.discovery_inventory_records ?? summary.discovery_inventory_endpoints ?? scanDiscoveryResults.length],
                   ['Bản ghi API đủ điều kiện', summary.security_input_endpoints ?? 0],
-                  ['Địa chỉ đủ điều kiện JWT', summary.jwt_eligible_endpoints ?? 0],
-                  ['Địa chỉ có thể kiểm tra', summary.actionable_discovery_endpoints ?? 0],
+                  ['Endpoint đủ điều kiện JWT', summary.jwt_eligible_endpoints ?? 0],
+                  ['Endpoint có thể kiểm tra', summary.actionable_discovery_endpoints ?? 0],
                   ['Loại bỏ vì không tìm thấy', summary.excluded_not_found_discovery_endpoints ?? 0],
-                  ['Địa chỉ được chọn', summary.selected_endpoints ?? 0],
-                  ['Địa chỉ đã kiểm tra', summary.tested_endpoints ?? 0],
-                  ['Địa chỉ bị bỏ qua hoặc loại', summary.skipped_endpoints ?? 0],
+                  ['Endpoint được chọn', summary.selected_endpoints ?? 0],
+                  ['Endpoint đã kiểm tra', summary.tested_endpoints ?? 0],
+                  ['Endpoint bị bỏ qua hoặc loại', summary.skipped_endpoints ?? 0],
                   ['Phép thử đã gửi', summary.test_cases_attempted ?? 0],
-                  ['Địa chỉ đã kiểm tra giới hạn số yêu cầu', rateLimitAssessments.length],
+                  ['Endpoint đã kiểm tra giới hạn số yêu cầu', rateLimitAssessments.length],
                   ['Yêu cầu giới hạn số yêu cầu', summary.rate_limit_request_count ?? 0],
                   ['Phép thử đã hoàn tất', summary.test_cases_completed ?? 0],
                   ['Phép thử chưa đủ thông tin', summary.inconclusive_tests ?? 0],
@@ -2355,7 +2393,7 @@ function App() {
 
             <Box component="details" sx={{ mt: 2 }}>
               <Box component="summary" sx={{ cursor: 'pointer', fontWeight: 700 }}>
-                Địa chỉ đã tìm thấy ({visibleScanDiscoveryResults.length})
+                Endpoint đã tìm thấy ({visibleScanDiscoveryResults.length})
               </Box>
               <Typography color="text.secondary" variant="body2" sx={{ mt: 1, mb: 2 }}>
                 Tìm và lọc danh mục API đã tìm trong lượt quét này.
@@ -2412,7 +2450,7 @@ function App() {
                   </Box>
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
-                      Đánh giá từng địa chỉ và phép thử
+                      Đánh giá từng Endpoint và phép thử
                     </Box>
                     <EndpointAssessments assessments={endpointAssessments} findings={findings} />
                   </Box>
@@ -2435,7 +2473,7 @@ function App() {
                   </Box>
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
-                      Kết quả kiểm tra truy cập qua cổng trung gian
+                      Kết quả kiểm tra truy cập qua API Gateway
                     </Box>
                     <GatewayBypassResults report={gatewayBypass} />
                   </Box>
@@ -2450,7 +2488,7 @@ function App() {
         {activePage === 'File Discovery' && (
           <>
             <Alert severity="info" sx={{ mb: 2 }}>
-              Việc tìm địa chỉ đã nằm trong quy trình quét chính. Trang này dùng để chạy một lượt tìm địa chỉ riêng.
+              Việc tìm Endpoint đã nằm trong quy trình quét chính. Trang này dùng để chạy một lượt tìm Endpoint riêng.
             </Alert>
             <Card>
               <CardContent>
@@ -2458,7 +2496,7 @@ function App() {
                   Phạm vi và giới hạn tìm kiếm
                 </Typography>
                 <Typography color="text.secondary" variant="body2" sx={{ mb: 2 }}>
-                  URL mục tiêu dùng để tìm địa chỉ và xác minh. Tìm tệp hiện chỉ
+                  URL mục tiêu dùng để tìm Endpoint và xác minh. Tìm tệp hiện chỉ
                   chấp nhận mục tiêu nội bộ trên máy đang chạy MicroScan. Các URL cùng tên máy chủ
                   có thể được kiểm tra trên scheme hoặc cổng khác; tên máy chủ khác sẽ bị loại.
                   Không theo dõi chuyển hướng.
@@ -2503,7 +2541,7 @@ function App() {
                 <FormControlLabel
                   sx={{ display: 'flex', mt: 1 }}
                   control={<Checkbox checked={verifyEndpoints} onChange={(event) => setVerifyEndpoints(event.target.checked)} />}
-                  label="Xác minh địa chỉ tìm thấy trên mục tiêu quét (chỉ GET)"
+                  label="Xác minh Endpoint tìm thấy trên mục tiêu quét (chỉ GET)"
                 />
 
                 <FormControlLabel
@@ -2551,7 +2589,7 @@ function App() {
                       <MenuItem value="wordlist">Danh sách đường dẫn</MenuItem>
                       <MenuItem value="html">HTML</MenuItem>
                       <MenuItem value="javascript">JavaScript</MenuItem>
-                      <MenuItem value="gateway_verification">Xác minh cổng trung gian</MenuItem>
+                      <MenuItem value="gateway_verification">Xác minh API Gateway</MenuItem>
                       <MenuItem value="kiterunner">Kiterunner</MenuItem>
                     </Select>
                   </FormControl>
@@ -2629,7 +2667,7 @@ function App() {
 
                 {apiMapResults.length === 0 ? (
                   <Typography color="text.secondary">
-                    Chưa có danh mục địa chỉ. Hãy chạy quét trước; các mẫu động trong
+                    Chưa có danh mục Endpoint. Hãy chạy quét trước; các mẫu động trong
                     JavaScript sẽ nằm trong bằng chứng tìm thấy cho đến khi có đường dẫn cụ thể.
                   </Typography>
                 ) : (
@@ -2714,25 +2752,25 @@ function App() {
               <Card sx={{ mt: 2 }}>
                 <CardContent>
                   <Typography variant="h6" sx={{ mb: 1 }}>
-                    Các địa chỉ khác tìm thấy ({unscannedOrigins.length})
+                    Các Endpoint khác tìm thấy ({unscannedOrigins.length})
                   </Typography>
                   <Alert severity="info" sx={{ mb: 2 }}>
-                    Các địa chỉ này được tìm thấy nhưng chưa quét vì tên máy chủ khác với mục tiêu.
-                    Chỉ chọn địa chỉ bạn được phép kiểm tra. Lượt quét mới sẽ thay báo cáo hiện tại;
+                    Các Endpoint này được tìm thấy nhưng chưa quét vì tên máy chủ khác với mục tiêu.
+                    Chỉ chọn Endpoint bạn được phép kiểm tra. Lượt quét mới sẽ thay báo cáo hiện tại;
                     mục tiêu đã nhập sẽ không đổi.
                   </Alert>
                   <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
                     <FormControl size="small" sx={{ minWidth: 280, flex: '1 1 280px' }}>
-                      <InputLabel id="followup-origin-label">Địa chỉ tìm thấy</InputLabel>
+                      <InputLabel id="followup-origin-label">Endpoint tìm thấy</InputLabel>
                       <Select
                         labelId="followup-origin-label"
                         value={selectedUnscannedOrigin}
-                        label="Địa chỉ tìm thấy"
+                        label="Endpoint tìm thấy"
                         onChange={(event) => setSelectedUnscannedOrigin(event.target.value)}
                         disabled={loading}
                       >
                         <MenuItem value="">
-                          <em>Chọn địa chỉ</em>
+                          <em>Chọn Endpoint</em>
                         </MenuItem>
                         {unscannedOrigins.map((origin) => (
                           <MenuItem key={origin} value={origin}>{origin}</MenuItem>
@@ -2755,7 +2793,7 @@ function App() {
                         cursor: loading || !selectedUnscannedOrigin ? 'default' : 'pointer',
                       }}
                     >
-                      {loading ? 'ĐANG QUÉT...' : 'QUÉT ĐỊA CHỈ ĐÃ CHỌN'}
+                      {loading ? 'ĐANG QUÉT...' : 'QUÉT ENDPOINT ĐÃ CHỌN'}
                     </Box>
                   </Box>
                 </CardContent>
@@ -2840,7 +2878,7 @@ function App() {
                           <MenuItem value="wordlist">Tìm kiếm tệp</MenuItem>
                           <MenuItem value="html">HTML</MenuItem>
                           <MenuItem value="javascript">JavaScript</MenuItem>
-                          <MenuItem value="gateway_verification">Xác minh cổng trung gian</MenuItem>
+                          <MenuItem value="gateway_verification">Xác minh API Gateway</MenuItem>
                         </Select>
                       </FormControl>
                       <FormControl size="small" sx={{ minWidth: 190 }}>
@@ -2861,7 +2899,7 @@ function App() {
 
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
-                      Địa chỉ bị loại / không tìm thấy ({notFoundDiscoveryResults.length})
+                      Endpoint bị loại / không tìm thấy ({notFoundDiscoveryResults.length})
                     </Box>
                     <Typography color="text.secondary" variant="body2" sx={{ my: 1 }}>
                       Các đường dẫn này không được đưa vào bước kiểm tra bảo mật.
@@ -2886,7 +2924,7 @@ function App() {
 
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
-                      Địa chỉ bị bỏ qua ({summary.skipped_endpoint_reasons?.length ?? 0})
+                      Endpoint bị bỏ qua ({summary.skipped_endpoint_reasons?.length ?? 0})
                     </Box>
                     {summary.skipped_endpoint_reasons?.map((endpoint, index) => (
                       <Typography key={`${endpoint.method}-${endpoint.path}-${index}`} color="text.secondary" variant="body2" sx={{ mt: 1 }}>
@@ -2897,7 +2935,7 @@ function App() {
 
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
-                      Các phép thử trên từng địa chỉ và bằng chứng
+                      Các phép thử trên từng Endpoint và bằng chứng
                     </Box>
                     <EndpointAssessments assessments={endpointAssessments} findings={findings} />
                   </Box>
@@ -2926,7 +2964,7 @@ function App() {
 
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
-                      Chi tiết kiểm tra truy cập qua cổng trung gian
+                      Chi tiết kiểm tra truy cập qua API Gateway
                     </Box>
                     <GatewayBypassResults report={gatewayBypass} />
                   </Box>
@@ -2974,14 +3012,14 @@ function App() {
                   />
                 </Box>
                 <Box sx={{ maxWidth: 260, mb: 2 }}>
-                  <Typography variant="body2" sx={{ mb: 0.5 }}>Ngân sách địa chỉ JWT</Typography>
-                  <Box component="input" type="number" min="1" max="100" aria-label="Ngân sách địa chỉ JWT" value={jwtEndpointBudget} onChange={(event) => { const value = Number(event.target.value); if (Number.isInteger(value) && value >= 1 && value <= 100) setJwtEndpointBudget(value) }} sx={{ boxSizing: 'border-box', width: '100%', px: 2, py: 1.5, borderRadius: 1, border: '1px solid #334155', backgroundColor: '#111827', color: '#E5E7EB', fontSize: '1rem' }} />
+                  <Typography variant="body2" sx={{ mb: 0.5 }}>Ngân sách Endpoint JWT</Typography>
+                  <Box component="input" type="number" min="1" max="100" aria-label="Ngân sách Endpoint JWT" value={jwtEndpointBudget} onChange={(event) => { const value = Number(event.target.value); if (Number.isInteger(value) && value >= 1 && value <= 100) setJwtEndpointBudget(value) }} sx={{ boxSizing: 'border-box', width: '100%', px: 2, py: 1.5, borderRadius: 1, border: '1px solid #334155', backgroundColor: '#111827', color: '#E5E7EB', fontSize: '1rem' }} />
                   <Typography color="text.secondary" variant="caption" sx={{ display: 'block', mt: 0.75 }}>
                     1-100; mặc định 5
                   </Typography>
                 </Box>
-                <Typography variant="subtitle1" sx={{ mb: 0.5 }}>Danh sách địa chỉ được phép</Typography>
-                <Box component="textarea"                 aria-label="Danh sách địa chỉ JWT được phép" value={jwtAllowlistText} placeholder={'[\n  {"method":"GET","path":"/api/orders"}\n]'} onChange={(event) => setJwtAllowlistText(event.target.value)} sx={{ boxSizing: 'border-box', width: '100%', maxWidth: 560, minHeight: 110, px: 2, py: 1.5, borderRadius: 1, border: '1px solid #334155', backgroundColor: '#111827', color: '#E5E7EB', fontFamily: 'monospace', fontSize: '0.9rem', resize: 'vertical' }} />
+                <Typography variant="subtitle1" sx={{ mb: 0.5 }}>Danh sách Endpoint được phép</Typography>
+                <Box component="textarea"                 aria-label="Danh sách Endpoint JWT được phép" value={jwtAllowlistText} placeholder={'[\n  {"method":"GET","path":"/api/orders"}\n]'} onChange={(event) => setJwtAllowlistText(event.target.value)} sx={{ boxSizing: 'border-box', width: '100%', maxWidth: 560, minHeight: 110, px: 2, py: 1.5, borderRadius: 1, border: '1px solid #334155', backgroundColor: '#111827', color: '#E5E7EB', fontFamily: 'monospace', fontSize: '0.9rem', resize: 'vertical' }} />
               </CardContent>
             </Card>
 
@@ -3020,7 +3058,7 @@ function App() {
             <Card component="section">
               <CardContent>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-                  <Typography variant="h6">Kiểm tra truy cập qua cổng trung gian</Typography>
+                  <Typography variant="h6">Kiểm tra truy cập qua API Gateway</Typography>
                   <FormControlLabel
                     disabled={loading}
                     control={(
@@ -3042,7 +3080,7 @@ function App() {
                       component="input"
                       type="number"
                       min="1"
-                      aria-label="Cổng bắt đầu kiểm tra truy cập qua cổng trung gian"
+                      aria-label="Cổng bắt đầu kiểm tra truy cập qua API Gateway"
                       value={gatewayBypassPortStart}
                       placeholder="Tự động"
                       disabled={scanMode === 'full'}
@@ -3056,7 +3094,7 @@ function App() {
                       component="input"
                       type="number"
                       min="1"
-                      aria-label="Cổng kết thúc kiểm tra truy cập qua cổng trung gian"
+                      aria-label="Cổng kết thúc kiểm tra truy cập qua API Gateway"
                       value={gatewayBypassPortEnd}
                       placeholder="Tự động"
                       disabled={scanMode === 'full'}

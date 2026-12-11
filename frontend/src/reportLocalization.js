@@ -24,7 +24,7 @@ const reportTranslations = {
   unauthenticated: 'Chưa đăng nhập',
   authenticated: 'Đã đăng nhập',
   authentication: 'Xác thực',
-  resource_by_id: 'Tài nguyên theo mã',
+  resource_by_id: 'Tài nguyên theo ID',
   resource_collection: 'Nhóm tài nguyên',
   found: 'Đã tìm thấy',
   succeeded: 'Thành công',
@@ -34,23 +34,23 @@ const reportTranslations = {
   sent: 'Đã gửi',
   not_sent: 'Chưa gửi',
   not_applicable: 'Không áp dụng',
-  without_token: 'Không có mã',
-  invalid_token: 'Mã không hợp lệ',
-  valid_token: 'Mã hợp lệ',
-  expired_token: 'Mã hết hạn',
+  without_token: 'Không có Token',
+  invalid_token: 'Token không hợp lệ',
+  valid_token: 'Token hợp lệ',
+  expired_token: 'Token hết hạn',
   active_bola_detail: 'Kiểm tra quyền truy cập chi tiết',
-  gateway_bypass: 'Kiểm tra truy cập qua cổng trung gian',
+  gateway_bypass: 'Kiểm tra truy cập qua API Gateway',
   controlled_burst: 'Kiểm tra giới hạn số yêu cầu',
   'API Discovery': 'Tìm kiếm API',
   'File Discovery': 'Tìm kiếm tệp',
-  'Gateway Bypass': 'Kiểm tra truy cập qua cổng trung gian',
-  'Gateway Bypass diagnostics': 'Chi tiết kiểm tra truy cập qua cổng trung gian',
+  'Gateway Bypass': 'Kiểm tra truy cập qua API Gateway',
+  'Gateway Bypass diagnostics': 'Chi tiết kiểm tra truy cập qua API Gateway',
   'JWT / Authentication': 'JWT / Xác thực',
   'Rate Limit': 'Giới hạn số yêu cầu',
   kiterunner_seeded: 'Kiterunner theo danh sách gợi ý',
-  gateway_verification: 'Xác minh cổng trung gian',
+  gateway_verification: 'Xác minh API Gateway',
   wordlist: 'Danh sách đường dẫn',
-  'Discovery only': 'Chỉ tìm kiếm địa chỉ',
+  'Discovery only': 'Chỉ tìm kiếm Endpoint',
   'No target selected': 'Chưa chọn mục tiêu',
   'Other security finding': 'Vấn đề bảo mật khác',
   'Active BOLA requests': 'Yêu cầu kiểm tra BOLA chủ động',
@@ -64,7 +64,7 @@ const reportTranslations = {
   'login_succeeded': 'Đăng nhập thành công',
   'login_failed': 'Đăng nhập thất bại',
   'request_failed': 'Gửi yêu cầu thất bại',
-  'no_token': 'Không có mã',
+  'no_token': 'Không có Token',
   'no_session': 'Không có phiên đăng nhập',
   'timeout': 'Hết thời gian chờ',
   'round_robin': 'Lần lượt',
@@ -73,9 +73,9 @@ const reportTranslations = {
   'HTTP status': 'Mã HTTP',
   'Rate Limit Testing': 'Kiểm tra giới hạn số yêu cầu',
   'Gateway Bypass did not complete with comparable service evidence.':
-    'Bước kiểm tra cổng trung gian chưa có đủ bằng chứng để so sánh.',
+    'Bước kiểm tra API Gateway chưa có đủ bằng chứng để so sánh.',
   'Some discovered endpoints were not actually tested.':
-    'Một số địa chỉ tìm thấy chưa được kiểm tra.',
+    'Một số Endpoint tìm thấy chưa được kiểm tra.',
   'One or more test cases were skipped.':
     'Có phép thử đã bị bỏ qua.',
   'One or more test cases were inconclusive.':
@@ -99,31 +99,31 @@ const reportTranslations = {
   'Not reported.': 'Chưa có thông tin.',
   'Request scope not reported.': 'Chưa có thông tin về phạm vi yêu cầu.',
   'No eligible discovered GET endpoints were tested for rate limiting.':
-    'Không có địa chỉ GET phù hợp được kiểm tra giới hạn số yêu cầu.',
+    'Không có Endpoint GET phù hợp được kiểm tra giới hạn số yêu cầu.',
   'No endpoint assessments are available for this scan.':
-    'Lượt quét này chưa có kết quả kiểm tra địa chỉ.',
+    'Lượt quét này chưa có kết quả kiểm tra Endpoint.',
   'No test cases recorded.': 'Chưa ghi nhận trường hợp kiểm tra nào.',
   'Skipped and not-implemented cases are separate counts.':
     'Các phép thử bị bỏ qua và chưa triển khai được tính riêng.',
-  'No Authorization header.': 'Không có phần đầu Authorization.',
+  'No Authorization header.': 'Không có Header Authorization.',
   'Whether this endpoint is intended to require authentication.':
-    'Chưa xác định địa chỉ này có cần xác thực hay không.',
+    'Chưa xác định Endpoint này có cần xác thực hay không.',
   'Structurally valid JWT with an intentionally random, invalid HS256 signature sent as a Bearer token; token value is omitted.':
-    'Gửi JWT có cấu trúc hợp lệ nhưng chữ ký HS256 sai ngẫu nhiên, dùng scheme Bearer; không hiển thị giá trị mã.',
+    'Gửi JWT có cấu trúc hợp lệ nhưng chữ ký HS256 sai ngẫu nhiên, dùng scheme Bearer; không hiển thị giá trị Token.',
   'Expired-token probing is not implemented; MicroScan will not infer a signing key or forge an expired token.':
-    'Chưa triển khai kiểm tra mã hết hạn; MicroScan không suy đoán khóa ký hoặc tạo mã hết hạn.',
+    'Chưa triển khai kiểm tra Token hết hạn; MicroScan không suy đoán khóa ký hoặc tạo Token hết hạn.',
   'The response summary is partial.':
     'Tóm tắt phản hồi chưa đầy đủ.',
   'The same response also indicated authorization denial. Sanitized record-field evidence is retained; verify whether these are resource records or an error-envelope artifact.':
-    'Cùng phản hồi cũng cho thấy bị từ chối phân quyền. Bằng chứng trường dữ liệu đã được làm sạch; hãy xác minh đây là dữ liệu tài nguyên hay phần lỗi của phản hồi.',
+    'Cùng phản hồi cũng cho thấy bị từ chối phân quyền. Bằng chứng trường dữ liệu đã ẩn thông tin nhạy cảm; hãy xác minh đây là dữ liệu tài nguyên hay phần lỗi của phản hồi.',
   'The same response also indicated authorization denial. Sanitized record-shaped evidence is retained, but the conflict requires verification.':
-    'Cùng phản hồi cũng cho thấy bị từ chối phân quyền. Bằng chứng dữ liệu giống tài nguyên đã được làm sạch, nhưng cần xác minh mâu thuẫn này.',
+    'Cùng phản hồi cũng cho thấy bị từ chối phân quyền. Bằng chứng dữ liệu giống tài nguyên đã ẩn thông tin nhạy cảm, nhưng cần xác minh mâu thuẫn này.',
   'The same response also indicated authorization denial, and its evidence summary is partial or truncated. Sanitized record-shaped evidence is retained, but the conflict requires verification.':
-    'Cùng phản hồi cũng cho thấy bị từ chối phân quyền, đồng thời tóm tắt bằng chứng chưa đầy đủ hoặc bị cắt. Bằng chứng dữ liệu giống tài nguyên đã được làm sạch, nhưng cần xác minh mâu thuẫn này.',
+    'Cùng phản hồi cũng cho thấy bị từ chối phân quyền, đồng thời tóm tắt bằng chứng chưa đầy đủ hoặc bị cắt. Bằng chứng dữ liệu giống tài nguyên đã ẩn thông tin nhạy cảm, nhưng cần xác minh mâu thuẫn này.',
   'Sanitized record-shaped resource evidence was observed, but the response evidence summary is partial or truncated.':
-    'Đã quan sát bằng chứng dữ liệu tài nguyên đã làm sạch, nhưng tóm tắt bằng chứng phản hồi chưa đầy đủ hoặc bị cắt.',
+    'Đã quan sát bằng chứng dữ liệu tài nguyên đã ẩn thông tin nhạy cảm, nhưng tóm tắt bằng chứng phản hồi chưa đầy đủ hoặc bị cắt.',
   'The response returned structured data, but explicit endpoint policy metadata marks the resource as public; no JWT weakness was detected in this test.':
-    'Phản hồi trả dữ liệu có cấu trúc, nhưng metadata chính sách của địa chỉ xác định tài nguyên công khai; phép thử này không phát hiện điểm yếu JWT.',
+    'Phản hồi trả dữ liệu có cấu trúc, nhưng metadata chính sách của Endpoint xác định tài nguyên công khai; phép thử này không phát hiện điểm yếu JWT.',
   'The server returned an authentication challenge and no protected data was observed. This result applies only to this test case.':
     'Máy chủ trả yêu cầu xác thực nhưng không quan sát thấy dữ liệu được bảo vệ. Kết quả này chỉ áp dụng cho phép thử này.',
   'The available response evidence indicated an authorization denial and no protected data was observed. This result applies only to this test case.':
@@ -133,37 +133,37 @@ const reportTranslations = {
   'The successful HTTP response contained no observable resource data or explicit authorization decision; the available body is insufficient to assess this case.':
     'Phản hồi HTTP thành công không có dữ liệu tài nguyên quan sát được hoặc quyết định phân quyền rõ ràng; phần thân hiện có chưa đủ để đánh giá.',
   'The response did not establish the endpoint\'s expected authorization policy or provide enough evidence to assess this test case.':
-    'Phản hồi chưa xác định chính sách phân quyền dự kiến của địa chỉ hoặc chưa cung cấp đủ bằng chứng để đánh giá phép thử này.',
+    'Phản hồi chưa xác định chính sách phân quyền dự kiến của Endpoint hoặc chưa cung cấp đủ bằng chứng để đánh giá phép thử này.',
   'The configured-token response did not contain resource data or an explicit authorization decision; this case is inconclusive.':
-    'Phản hồi với mã đã cấu hình không có dữ liệu tài nguyên hoặc quyết định phân quyền rõ ràng; trường hợp này chưa đủ dữ liệu.',
+    'Phản hồi với Token đã cấu hình không có dữ liệu tài nguyên hoặc quyết định phân quyền rõ ràng; trường hợp này chưa đủ dữ liệu.',
   'The configured token returned structured resource data. This is a positive-control result and is assessed independently of other cases.':
-    'Mã đã cấu hình trả dữ liệu tài nguyên có cấu trúc. Đây là kết quả kiểm soát dương và được đánh giá độc lập với các phép thử khác.',
+    'Token đã cấu hình trả dữ liệu tài nguyên có cấu trúc. Đây là kết quả kiểm soát dương và được đánh giá độc lập với các phép thử khác.',
   'The endpoint denied the configured token; token validity or endpoint authorization requirements could not be established.':
-    'Địa chỉ từ chối mã đã cấu hình; chưa thể xác định mã có hợp lệ hay địa chỉ có yêu cầu phân quyền.',
+    'Endpoint từ chối Token đã cấu hình; chưa thể xác định Token có hợp lệ hay Endpoint có yêu cầu phân quyền.',
   'The authenticated response contains conflicting denial and resource-data signals; the valid-token outcome cannot be determined reliably.':
-    'Phản hồi đã xác thực có cả dấu hiệu từ chối và dữ liệu tài nguyên; chưa thể xác định chắc chắn kết quả với mã hợp lệ.',
+    'Phản hồi đã xác thực có cả dấu hiệu từ chối và dữ liệu tài nguyên; chưa thể xác định chắc chắn kết quả với Token hợp lệ.',
   'One or more independent JWT test cases could not be assessed from sufficient response evidence.':
     'Một hoặc nhiều phép thử JWT độc lập chưa có đủ bằng chứng phản hồi để đánh giá.',
   'No-token and invalid-token requests were denied without resource records, and the configured-token request returned resource records. This is limited to these cases; expired-token coverage may remain incomplete.':
-    'Yêu cầu không có mã và yêu cầu mã không hợp lệ bị từ chối, không trả dữ liệu tài nguyên; yêu cầu với mã đã cấu hình trả dữ liệu tài nguyên. Kết quả này chỉ áp dụng cho các trường hợp trên; phạm vi kiểm tra mã hết hạn có thể còn thiếu.',
+    'Yêu cầu không có Token và yêu cầu Token không hợp lệ bị từ chối, không trả dữ liệu tài nguyên; yêu cầu với Token đã cấu hình trả dữ liệu tài nguyên. Kết quả này chỉ áp dụng cho các trường hợp trên; phạm vi kiểm tra Token hết hạn có thể còn thiếu.',
   'The endpoint\'s authorization behavior and expected access policy could not be established from the available independent test-case evidence.':
-    'Chưa thể xác định cách phân quyền và chính sách truy cập dự kiến của địa chỉ từ bằng chứng của các phép thử độc lập hiện có.',
+    'Chưa thể xác định cách phân quyền và chính sách truy cập dự kiến của Endpoint từ bằng chứng của các phép thử độc lập hiện có.',
   'Request timed out.': 'Yêu cầu hết thời gian chờ.',
   'Request failed to reach the configured target.':
     'Yêu cầu không kết nối được đến mục tiêu đã cấu hình.',
   'No suitable discovered GET endpoint was available; MicroScan will not invent a probe path.':
-    'Không tìm thấy địa chỉ GET phù hợp; MicroScan không tự tạo đường dẫn kiểm tra.',
+    'Không tìm thấy Endpoint GET phù hợp; MicroScan không tự tạo đường dẫn kiểm tra.',
   'No eligible login candidate was found; valid-token testing was skipped.':
-    'Không tìm thấy đường dẫn đăng nhập phù hợp; đã bỏ qua kiểm tra mã hợp lệ.',
+    'Không tìm thấy đường dẫn đăng nhập phù hợp; đã bỏ qua kiểm tra Token hợp lệ.',
   'Automatic login failed or could not run for all eligible candidates; no token or session was available.':
-    'Đăng nhập tự động thất bại hoặc không thể chạy với tất cả ứng viên phù hợp; không có mã hoặc phiên đăng nhập.',
+    'Đăng nhập tự động thất bại hoặc không thể chạy với tất cả ứng viên phù hợp; không có Token hoặc phiên đăng nhập.',
   'No user-provided login configuration is available; unauthenticated checks ran, but authenticated coverage is unavailable.':
     'Không có cấu hình đăng nhập do người dùng cung cấp; đã chạy kiểm tra không xác thực nhưng chưa có phạm vi xác thực.',
   'Authenticated request attempted but no response was available.':
     'Đã gửi yêu cầu xác thực nhưng không nhận được phản hồi.',
   'Token obtained using the configured login flow; token value omitted.':
-    'Mã lấy từ luồng đăng nhập đã cấu hình; không hiển thị giá trị mã.',
-  'No valid token request sent.': 'Chưa gửi yêu cầu với mã hợp lệ.',
+    'Token lấy từ luồng đăng nhập đã cấu hình; không hiển thị giá trị Token.',
+  'No valid token request sent.': 'Chưa gửi yêu cầu với Token hợp lệ.',
   'No request sent.': 'Chưa gửi yêu cầu.',
   'All recorded test cases completed.': 'Tất cả phép thử đã ghi nhận đều đã hoàn tất.',
   'The request did not complete.': 'Yêu cầu chưa hoàn tất.',
@@ -180,39 +180,45 @@ const reportTranslations = {
   'Direct service access bypasses Gateway control':
     'Direct service access bypasses Gateway control',
   'The Gateway denied the anonymous request while the direct service returned non-empty structured data.':
-    'Cổng trung gian từ chối yêu cầu không đăng nhập, nhưng dịch vụ trực tiếp trả dữ liệu có cấu trúc không rỗng.',
+    'API Gateway từ chối yêu cầu không đăng nhập, nhưng dịch vụ trực tiếp trả dữ liệu có cấu trúc không rỗng.',
+  'The Gateway denied the anonymous request while the direct service returned non-empty structured data. This was observed from the scanner environment; external reachability and authorization impact remain unverified.':
+    'API Gateway từ chối yêu cầu không đăng nhập, nhưng dịch vụ trực tiếp trả dữ liệu có cấu trúc không rỗng. Kết quả này chỉ quan sát được từ môi trường scanner; khả năng truy cập từ bên ngoài và ảnh hưởng phân quyền vẫn chưa xác minh.',
   'The Gateway denied the anonymous request while the direct service returned a successful API response; authorization impact needs review.':
-    'Cổng trung gian từ chối yêu cầu không đăng nhập, nhưng dịch vụ trực tiếp trả phản hồi API thành công; cần xem lại ảnh hưởng đến phân quyền.',
+    'API Gateway từ chối yêu cầu không đăng nhập, nhưng dịch vụ trực tiếp trả phản hồi API thành công; cần xem lại ảnh hưởng đến phân quyền.',
   'No HTTP 429 or Retry-After response was observed across the complete baseline and burst in the tested scope; this does not prove that no rate limit exists outside this test window.':
-    'Trong cả nhóm dữ liệu nền và đợt yêu cầu đã kiểm tra, không thấy HTTP 429 hoặc phản hồi Retry-After. Điều này không chứng minh địa chỉ không có giới hạn ở ngoài cửa sổ kiểm tra.',
+    'Trong cả nhóm Baseline và đợt yêu cầu đã kiểm tra, không thấy HTTP 429 hoặc phản hồi Retry-After. Điều này không chứng minh Endpoint không có giới hạn ở ngoài cửa sổ kiểm tra.',
   'controlled baseline and burst':
-    'Nhóm dữ liệu nền và đợt yêu cầu có kiểm soát',
+    'Nhóm Baseline và đợt yêu cầu có kiểm soát',
   'Implement and verify a server-side rate-limit policy appropriate for the endpoint and caller identity; the tested request window is limited and cannot establish the absence of limits at other thresholds.':
-    'Thiết lập và kiểm tra chính sách giới hạn số yêu cầu ở phía máy chủ, phù hợp với địa chỉ và danh tính người gọi. Cửa sổ yêu cầu đã kiểm tra còn hạn chế nên không thể xác nhận không có giới hạn ở ngưỡng khác.',
+    'Thiết lập và kiểm tra chính sách giới hạn số yêu cầu ở phía máy chủ, phù hợp với Endpoint và danh tính người gọi. Cửa sổ yêu cầu đã kiểm tra còn hạn chế nên không thể xác nhận không có giới hạn ở ngưỡng khác.',
   'Automatic selection is limited to 1 endpoint groups per scan; higher-priority candidates were selected first.':
-    'Chọn tự động chỉ lấy 1 nhóm địa chỉ mỗi lượt quét; các ứng viên ưu tiên cao hơn đã được chọn trước.',
+    'Chọn tự động chỉ lấy 1 nhóm Endpoint mỗi lượt quét; các ứng viên ưu tiên cao hơn đã được chọn trước.',
   'The direct service enforced an access-denial response.':
     'Dịch vụ trực tiếp đã trả phản hồi từ chối truy cập.',
   'The observed responses did not establish a Gateway-only access control.':
-    'Các phản hồi quan sát được chưa đủ để xác nhận kiểm soát truy cập chỉ có ở cổng trung gian.',
+    'Các phản hồi quan sát được chưa đủ để xác nhận kiểm soát truy cập chỉ có ở API Gateway.',
   'Anonymous GET with identical headers through the Gateway and directly to the discovered local service.':
-    'Gửi GET không đăng nhập với cùng phần đầu, một lần qua cổng trung gian và một lần trực tiếp đến dịch vụ nội bộ đã tìm thấy.',
+    'Gửi GET không đăng nhập với cùng Header, một lần qua API Gateway và một lần trực tiếp đến dịch vụ nội bộ đã tìm thấy.',
   'Restrict direct access to backend services and enforce the intended authentication and authorization policy at the service.':
     'Hạn chế truy cập trực tiếp đến dịch vụ phía máy chủ và thực thi chính sách xác thực, phân quyền dự kiến tại dịch vụ.',
   'Discovery did not identify a protected-resource candidate or a 401/403 response.':
-    'Bước tìm địa chỉ chưa nhận ra địa chỉ tài nguyên cần bảo vệ hoặc phản hồi 401/403.',
+    'Bước tìm Endpoint chưa nhận ra Endpoint tài nguyên cần bảo vệ hoặc phản hồi 401/403.',
   'No rate limit detected in tested burst':
     'No rate limit detected in tested burst',
   'The authorization impact of the direct API response needs review.':
     'Cần xem lại ảnh hưởng phân quyền của phản hồi API trực tiếp.',
+  'Direct backend access was observed from the scanner environment. External reachability and authorization impact remain unverified.':
+    'Đã quan sát truy cập Backend trực tiếp từ môi trường scanner. Khả năng truy cập từ bên ngoài và ảnh hưởng phân quyền vẫn chưa được xác minh.',
+  'All authentication removed: Authorization, Cookie, API Key and configured authentication mechanisms.':
+    'Đã loại bỏ toàn bộ xác thực: Authorization, Cookie, API Key và cơ chế xác thực đã cấu hình.',
   'The report contains evidence for this finding.':
     'Báo cáo có bằng chứng liên quan đến kết quả này.',
   'The scan recorded evidence that may indicate a security issue at this endpoint.':
-    'Lượt quét ghi nhận dấu hiệu có thể liên quan đến vấn đề bảo mật tại địa chỉ này.',
+    'Lượt quét ghi nhận dấu hiệu có thể liên quan đến vấn đề bảo mật tại Endpoint này.',
   'An object may be accessible without confirming that the requester is authorized to access it.':
     'Có thể truy cập một đối tượng mà chưa xác nhận người gửi yêu cầu có quyền hay không.',
   'The endpoint may return protected data without successfully enforcing the expected authentication checks.':
-    'Địa chỉ này có thể trả dữ liệu được bảo vệ mà chưa kiểm tra xác thực đúng cách.',
+    'Endpoint này có thể trả dữ liệu được bảo vệ mà chưa kiểm tra xác thực đúng cách.',
   'Vulnerabilities Confirmed': 'Đã xác nhận lỗ hổng',
   'Potential Vulnerabilities Found': 'Có dấu hiệu cần kiểm tra lại',
   'Scan Failed': 'Lượt quét gặp lỗi',
@@ -229,11 +235,11 @@ const reportTranslations = {
   'No vulnerabilities were detected in the fully completed tested scope. This does not establish that the system is secure outside that scope.':
     'Phần đã quét đầy đủ không thấy lỗ hổng. Kết quả này không chứng minh các phần ngoài phạm vi an toàn.',
   'JWT authentication checks for scoped discovered HTTP endpoints; findings apply to the individual endpoint and request condition.':
-    'Kiểm tra xác thực JWT trên các địa chỉ HTTP được chọn. Kết quả áp dụng cho từng địa chỉ và điều kiện gửi yêu cầu cụ thể.',
+    'Kiểm tra xác thực JWT trên các Endpoint HTTP được chọn. Kết quả áp dụng cho từng Endpoint và điều kiện gửi yêu cầu cụ thể.',
   'Anonymous GET checks for static endpoints from Discovery and verified local service ports only.':
-    'Chỉ kiểm tra GET không cần đăng nhập trên các địa chỉ tĩnh và cổng dịch vụ nội bộ đã xác minh.',
+    'Chỉ kiểm tra GET không cần đăng nhập trên các Endpoint tĩnh và cổng dịch vụ nội bộ đã xác minh.',
   'JWT endpoint GET probes only; excludes Discovery, login, and rate-limit module requests.':
-    'Chỉ tính các yêu cầu GET kiểm tra JWT; không tính yêu cầu tìm địa chỉ, đăng nhập và kiểm tra giới hạn số yêu cầu.',
+    'Chỉ tính các yêu cầu GET kiểm tra JWT; không tính yêu cầu tìm Endpoint, đăng nhập và kiểm tra giới hạn số yêu cầu.',
   "Summary skipped_tests excludes not_implemented_test_cases. Both have raw status 'skipped'; these displayed summary buckets are mutually exclusive.":
     'Số phép thử bị bỏ qua không tính các phép thử chưa được triển khai. Hai nhóm được tách riêng để không đếm trùng.',
   'The scan was cancelled before all tests completed.':
@@ -248,17 +254,17 @@ const reportTranslations = {
   'Authentication available': 'Có xác thực',
   'Not individually checked': 'Chưa kiểm tra riêng',
   'No verified service origins were found from Discovery routes or their shared prefixes.':
-    'Không tìm thấy địa chỉ dịch vụ nào được xác minh từ các đường dẫn đã khám phá.',
+    'Không tìm thấy Endpoint dịch vụ nào được xác minh từ các đường dẫn đã khám phá.',
   'No active BOLA requests were recorded.':
     'Không ghi nhận yêu cầu kiểm tra BOLA chủ động nào.',
   'No vulnerabilities detected in tested scope':
     'Chưa thấy lỗ hổng trong phần đã kiểm tra',
   'Rate limiting detected': 'Đã phát hiện giới hạn số yêu cầu',
-  'Gateway Bypass did not run.': 'Không chạy bước kiểm tra cổng trung gian.',
+  'Gateway Bypass did not run.': 'Không chạy bước kiểm tra API Gateway.',
   'No vulnerabilities were detected in the tested scope.':
     'Chưa phát hiện lỗ hổng trong phạm vi đã kiểm tra.',
   'Protected data returned for an expired-token probe':
-    'Dữ liệu được bảo vệ đã được trả về khi kiểm tra mã hết hạn',
+    'Dữ liệu được bảo vệ đã được trả về khi kiểm tra Token hết hạn',
   'Potential authorization weakness': 'Khả năng có điểm yếu trong phân quyền',
   'Authorization issue': 'Vấn đề phân quyền',
   'Missing JWT': 'Missing JWT',
@@ -266,30 +272,30 @@ const reportTranslations = {
   'Unauthenticated access to a resource': 'Missing JWT',
   'Protected data returned for an invalid-token probe':
     'Invalid JWT signature accepted',
-  'Invalid JWT accepted': 'Đã chấp nhận mã JWT không hợp lệ',
-  'Expired JWT accepted': 'Đã chấp nhận mã JWT hết hạn',
+  'Invalid JWT accepted': 'Đã chấp nhận Token JWT không hợp lệ',
+  'Expired JWT accepted': 'Đã chấp nhận Token JWT hết hạn',
   'Confirmed Broken Object Level Authorization (BOLA)':
     'Confirmed Broken Object Level Authorization (BOLA)',
   'Potential unauthorized object access':
     'Có thể truy cập trái phép vào đối tượng',
   "Review the endpoint's authorization policy.":
-    'Rà soát chính sách phân quyền của địa chỉ.',
+    'Rà soát chính sách phân quyền của Endpoint.',
   'Review and enforce the intended authorization policy.':
     'Rà soát và thực thi chính sách phân quyền dự kiến.',
   'Review whether this resource is intended to be public. If it is protected, enforce authentication and authorization on the server for every request.':
     'Xác nhận tài nguyên này có được phép truy cập công khai hay không. Nếu cần bảo vệ, hãy yêu cầu xác thực và phân quyền ở máy chủ cho mọi yêu cầu.',
   "Verify JWT signature, issuer, audience, expiry, and required claims before authorizing access; confirm the route's intended access policy.":
-    'Kiểm tra chữ ký JWT, đơn vị phát hành, đối tượng nhận, thời hạn và các mệnh đề bắt buộc trước khi cấp quyền truy cập; xác nhận chính sách truy cập dự kiến của đường dẫn.',
+    'Kiểm tra chữ ký JWT, đơn vị phát hành, đối tượng nhận, thời hạn và các Claim bắt buộc trước khi cấp quyền truy cập; xác nhận chính sách truy cập dự kiến của đường dẫn.',
   'Enforce JWT expiration and reject expired tokens before authorizing access.':
-    'Bắt buộc kiểm tra thời hạn JWT và từ chối mã hết hạn trước khi cấp quyền truy cập.',
+    'Bắt buộc kiểm tra thời hạn JWT và từ chối Token hết hạn trước khi cấp quyền truy cập.',
   'The response contained resource-shaped data without a token. Confirm whether the endpoint is intended to be public before changing its behavior.':
-    'Phản hồi có dữ liệu giống tài nguyên dù yêu cầu không có mã. Hãy xác nhận địa chỉ có được phép công khai trước khi thay đổi hành vi.',
+    'Phản hồi có dữ liệu giống tài nguyên dù yêu cầu không có Token. Hãy xác nhận Endpoint có được phép công khai trước khi thay đổi hành vi.',
   'Document whether this endpoint is public or requires authentication.':
-    'Ghi rõ địa chỉ này được truy cập công khai hay yêu cầu xác thực.',
+    'Ghi rõ Endpoint này được truy cập công khai hay yêu cầu xác thực.',
   'If protected, require an authenticated principal on every request.':
-    'Nếu địa chỉ cần bảo vệ, hãy yêu cầu danh tính đã xác thực trong mọi yêu cầu.',
+    'Nếu Endpoint cần bảo vệ, hãy yêu cầu danh tính đã xác thực trong mọi yêu cầu.',
   'Enforce resource, tenant, and role authorization in the service layer.':
-    'Thực thi phân quyền theo tài nguyên, khách thuê và vai trò ở tầng dịch vụ.',
+    'Thực thi phân quyền theo tài nguyên, Tenant và vai trò ở tầng dịch vụ.',
   'Return a denial response without resource data when access is not allowed.':
     'Trả về phản hồi từ chối và không kèm dữ liệu tài nguyên khi không được phép truy cập.',
   'Repeat the request without credentials and confirm only intended public data is returned.':
@@ -297,51 +303,51 @@ const reportTranslations = {
   'Confirm an authorized user can still access permitted data.':
     'Xác nhận người dùng được cấp quyền vẫn truy cập được dữ liệu phù hợp.',
   "Confirm the endpoint's intended access policy; public data is not a vulnerability by itself.":
-    'Xác nhận chính sách truy cập dự kiến của địa chỉ; dữ liệu công khai tự nó không phải là lỗ hổng.',
+    'Xác nhận chính sách truy cập dự kiến của Endpoint; dữ liệu công khai tự nó không phải là lỗ hổng.',
   'Resource-shaped data was returned for an invalid-token probe. Review whether the service validates the token before returning protected data.':
-    'Dữ liệu giống tài nguyên đã được trả về khi kiểm tra mã không hợp lệ. Hãy rà soát việc dịch vụ xác thực mã trước khi trả dữ liệu được bảo vệ.',
+    'Dữ liệu giống tài nguyên đã được trả về khi kiểm tra Token không hợp lệ. Hãy rà soát việc dịch vụ xác thực Token trước khi trả dữ liệu được bảo vệ.',
   'Verify token signatures using a server-configured allowlist of algorithms.':
-    'Xác minh chữ ký mã bằng danh sách thuật toán được cấu hình phía máy chủ.',
+    'Xác minh chữ ký Token bằng danh sách thuật toán được cấu hình phía máy chủ.',
   'Validate issuer, audience, expiry, and required claims.':
-    'Kiểm tra đơn vị phát hành, đối tượng nhận, thời hạn và các mệnh đề bắt buộc.',
+    'Kiểm tra đơn vị phát hành, đối tượng nhận, thời hạn và các Claim bắt buộc.',
   'Reject invalid credentials before loading or returning protected resources.':
     'Từ chối thông tin xác thực không hợp lệ trước khi tải hoặc trả về tài nguyên được bảo vệ.',
   'Apply authorization checks to the requested resource after authentication.':
     'Kiểm tra quyền đối với tài nguyên được yêu cầu sau khi xác thực.',
   'Confirm missing, malformed, and invalid-signature tokens are denied.':
-    'Xác nhận mã bị thiếu, sai định dạng hoặc có chữ ký không hợp lệ đều bị từ chối.',
+    'Xác nhận Token bị thiếu, sai định dạng hoặc có chữ ký không hợp lệ đều bị từ chối.',
   'Confirm a valid authorized token can access permitted data.':
-    'Xác nhận mã hợp lệ và được cấp quyền có thể truy cập dữ liệu phù hợp.',
+    'Xác nhận Token hợp lệ và được cấp quyền có thể truy cập dữ liệu phù hợp.',
   "Use the endpoint's intended authentication policy to interpret the observed response.":
-    'Dựa trên chính sách xác thực dự kiến của địa chỉ để đánh giá phản hồi quan sát được.',
+    'Dựa trên chính sách xác thực dự kiến của Endpoint để đánh giá phản hồi quan sát được.',
   'If an expired-token probe is supported, the service must reject expired credentials before returning protected data.':
-    'Nếu có kiểm tra mã hết hạn, dịch vụ phải từ chối thông tin xác thực hết hạn trước khi trả dữ liệu được bảo vệ.',
+    'Nếu có kiểm tra Token hết hạn, dịch vụ phải từ chối thông tin xác thực hết hạn trước khi trả dữ liệu được bảo vệ.',
   'Validate the token expiration claim on every authenticated request.':
-    'Kiểm tra mệnh đề thời hạn mã trong mọi yêu cầu đã xác thực.',
+    'Kiểm tra Claim thời hạn Token trong mọi yêu cầu đã xác thực.',
   'Reject expired tokens and require the documented re-authentication flow.':
-    'Từ chối mã hết hạn và yêu cầu thực hiện quy trình xác thực lại đã được quy định.',
+    'Từ chối Token hết hạn và yêu cầu thực hiện quy trình xác thực lại đã được quy định.',
   'Keep token refresh handling separate from resource authorization.':
-    'Tách riêng việc làm mới mã khỏi quy trình phân quyền tài nguyên.',
+    'Tách riêng việc làm mới Token khỏi quy trình phân quyền tài nguyên.',
   'Confirm an expired token is denied and does not return protected data.':
-    'Xác nhận mã hết hạn bị từ chối và không trả dữ liệu được bảo vệ.',
+    'Xác nhận Token hết hạn bị từ chối và không trả dữ liệu được bảo vệ.',
   'Confirm a valid, unexpired token retains its intended access.':
-    'Xác nhận mã hợp lệ, chưa hết hạn vẫn có quyền truy cập như dự kiến.',
+    'Xác nhận Token hợp lệ, chưa hết hạn vẫn có quyền truy cập như dự kiến.',
   'Expired-token probing is not currently implemented by MicroScan.':
-    'MicroScan hiện chưa triển khai kiểm tra mã hết hạn.',
+    'MicroScan hiện chưa triển khai kiểm tra Token hết hạn.',
   'An authenticated request returned data for an identifier outside the captured collection baseline; verify object-level authorization.':
-    'Yêu cầu đã xác thực trả về dữ liệu của mã định danh nằm ngoài dữ liệu nền đã thu thập; hãy kiểm tra phân quyền ở cấp đối tượng.',
+    'Yêu cầu đã xác thực trả về dữ liệu của mã định danh nằm ngoài Baseline đã thu thập; hãy kiểm tra phân quyền ở cấp đối tượng.',
   'An authenticated request for an identifier absent from the observed collection baseline returned a JSON resource object whose owner field differs from the consistent owner identity in the authenticated collection baseline.':
-    'Yêu cầu đã xác thực trả về đối tượng JSON cho mã định danh không có trong dữ liệu nền đã quan sát; trường chủ sở hữu của đối tượng khác với danh tính chủ sở hữu nhất quán trong dữ liệu nền đã xác thực.',
+    'Yêu cầu đã xác thực trả về đối tượng JSON cho mã định danh không có trong Baseline đã quan sát; trường chủ sở hữu của đối tượng khác với danh tính chủ sở hữu nhất quán trong Baseline đã xác thực.',
   'An authenticated request for an identifier absent from the observed collection baseline returned a JSON resource object. This is potential evidence only; authorization policy and resource ownership were not established.':
-    'Yêu cầu đã xác thực trả về đối tượng JSON cho mã định danh không có trong dữ liệu nền đã quan sát. Đây chỉ là dấu hiệu cần xem lại; chính sách phân quyền và quyền sở hữu tài nguyên chưa được xác định.',
+    'Yêu cầu đã xác thực trả về đối tượng JSON cho mã định danh không có trong Baseline đã quan sát. Đây chỉ là dấu hiệu cần xem lại; chính sách phân quyền và quyền sở hữu tài nguyên chưa được xác định.',
   'Authenticated GET for an observed identifier outside the captured collection baseline.':
-    'Gửi GET đã xác thực cho mã định danh được quan sát nhưng nằm ngoài dữ liệu nền đã thu thập.',
+    'Gửi GET đã xác thực cho mã định danh được quan sát nhưng nằm ngoài Baseline đã thu thập.',
   'Verify the intended access policy and enforce object-level authorization for every resource request.':
     'Xác nhận chính sách truy cập dự kiến và thực thi phân quyền ở cấp đối tượng cho mọi yêu cầu tài nguyên.',
   'Derive the caller identity from the authenticated server-side principal.':
     'Lấy danh tính người gọi từ danh tính đã xác thực ở phía máy chủ.',
   'Constrain resource lookups by owner, tenant, or an explicit access policy.':
-    'Giới hạn truy vấn tài nguyên theo chủ sở hữu, khách thuê hoặc chính sách truy cập cụ thể.',
+    'Giới hạn truy vấn tài nguyên theo chủ sở hữu, Tenant hoặc chính sách truy cập cụ thể.',
   'Deny access when the caller lacks permission; do not rely on unguessable IDs.':
     'Từ chối truy cập khi người gọi không có quyền; không dựa vào mã định danh khó đoán.',
   'Apply the authorization check consistently to every operation on the object.':
@@ -351,17 +357,17 @@ const reportTranslations = {
   'Confirm each account can still access objects it is authorized to use.':
     'Xác nhận mỗi tài khoản vẫn truy cập được các đối tượng mà tài khoản đó được phép sử dụng.',
   'An out-of-baseline response alone does not establish ownership or intended access policy.':
-    'Chỉ riêng phản hồi khác dữ liệu nền chưa đủ để xác định quyền sở hữu hoặc chính sách truy cập dự kiến.',
+    'Chỉ riêng phản hồi khác Baseline chưa đủ để xác định quyền sở hữu hoặc chính sách truy cập dự kiến.',
   'No throttling response was observed in the tested request window; review whether this endpoint needs a server-side rate-limit policy.':
-    'Không quan sát thấy phản hồi giới hạn tốc độ trong khoảng yêu cầu đã kiểm tra; hãy đánh giá địa chỉ có cần chính sách giới hạn số yêu cầu ở phía máy chủ hay không.',
+    'Không quan sát thấy phản hồi giới hạn tốc độ trong khoảng yêu cầu đã kiểm tra; hãy đánh giá Endpoint có cần chính sách giới hạn số yêu cầu ở phía máy chủ hay không.',
   'Define limits appropriate to endpoint cost and caller identity.':
-    'Xác định giới hạn phù hợp với chi phí xử lý của địa chỉ và danh tính người gọi.',
+    'Xác định giới hạn phù hợp với chi phí xử lý của Endpoint và danh tính người gọi.',
   'Enforce limits server-side, considering account, IP, and relevant resource keys.':
     'Thực thi giới hạn ở phía máy chủ, xét theo tài khoản, IP và các khóa tài nguyên liên quan.',
   'Return HTTP 429 and a suitable Retry-After value when the limit is exceeded.':
     'Trả về HTTP 429 cùng giá trị Retry-After phù hợp khi vượt giới hạn.',
   'Ensure proxy configuration does not let callers spoof their source identity.':
-    'Đảm bảo cấu hình máy chuyển tiếp không cho phép người gọi giả mạo danh tính nguồn.',
+    'Đảm bảo cấu hình Proxy không cho phép người gọi giả mạo danh tính nguồn.',
   'Repeat a controlled burst below and above the configured limit.':
     'Thực hiện lại một đợt yêu cầu có kiểm soát ở cả dưới và trên giới hạn đã cấu hình.',
   'Confirm excess requests are throttled and normal traffic recovers as expected.':
@@ -369,23 +375,23 @@ const reportTranslations = {
   'A bounded burst cannot establish the absence of limits at other thresholds or time windows.':
     'Một đợt yêu cầu có giới hạn không thể xác nhận rằng không có giới hạn ở ngưỡng hoặc khoảng thời gian khác.',
   'Direct service access produced structured data while the Gateway response differed; verify that intended Gateway controls cannot be bypassed.':
-    'Truy cập trực tiếp dịch vụ trả về dữ liệu có cấu trúc khác với phản hồi từ cổng trung gian; hãy xác minh các biện pháp kiểm soát dự kiến của cổng trung gian không thể bị vượt qua.',
+    'Truy cập trực tiếp dịch vụ trả về dữ liệu có cấu trúc khác với phản hồi từ API Gateway; hãy xác minh các biện pháp kiểm soát dự kiến của API Gateway không thể bị vượt qua.',
   'Restrict network access so only approved Gateway components can reach backend services.':
-    'Giới hạn truy cập mạng để chỉ các thành phần cổng trung gian được phê duyệt mới có thể kết nối dịch vụ phía máy chủ.',
+    'Giới hạn truy cập mạng để chỉ các thành phần API Gateway được phê duyệt mới có thể kết nối dịch vụ phía máy chủ.',
   'Enforce authentication and authorization at the service as well as the Gateway.':
-    'Thực thi xác thực và phân quyền ở cả dịch vụ lẫn cổng trung gian.',
+    'Thực thi xác thực và phân quyền ở cả dịch vụ lẫn API Gateway.',
   'Review service bindings, firewall rules, and deployment exposure.':
     'Rà soát cấu hình lắng nghe dịch vụ, quy tắc tường lửa và phạm vi phơi lộ khi triển khai.',
   'Avoid relying on Gateway-only controls for sensitive operations.':
-    'Không chỉ dựa vào kiểm soát tại cổng trung gian đối với các thao tác nhạy cảm.',
+    'Không chỉ dựa vào kiểm soát tại API Gateway đối với các thao tác nhạy cảm.',
   'Confirm direct unauthenticated access to the service is blocked or equivalently protected.':
     'Xác nhận truy cập trực tiếp không xác thực đến dịch vụ bị chặn hoặc được bảo vệ tương đương.',
   'Confirm intended requests through the Gateway continue to work.':
-    'Xác nhận các yêu cầu hợp lệ qua cổng trung gian vẫn hoạt động.',
+    'Xác nhận các yêu cầu hợp lệ qua API Gateway vẫn hoạt động.',
   'Review the compared evidence and intended architecture before treating a potential result as confirmed.':
     'Rà soát bằng chứng so sánh và kiến trúc dự kiến trước khi xác nhận kết quả tiềm ẩn.',
   "Review the endpoint's intended authentication and authorization policy.":
-    'Rà soát chính sách xác thực và phân quyền dự kiến của địa chỉ.',
+    'Rà soát chính sách xác thực và phân quyền dự kiến của Endpoint.',
   'Confirm the expected access policy with the service owner.':
     'Xác nhận chính sách truy cập mong muốn với chủ sở hữu dịch vụ.',
   'Enforce authentication and resource-level authorization on the server where required.':
@@ -435,7 +441,7 @@ export function localizeReportText(value) {
   if (structuredDataMatch) {
     const testCase = reportTranslations[structuredDataMatch[1]] ?? structuredDataMatch[1]
     const vulnerability = reportTranslations[structuredDataMatch[2]] ?? structuredDataMatch[2]
-    return `Phản hồi trả dữ liệu tài nguyên có cấu trúc cho phép thử ${testCase}, đồng thời metadata chính sách địa chỉ xác định cần xác thực; điều này xác nhận ${vulnerability} trong phép thử này.`
+    return `Phản hồi trả dữ liệu tài nguyên có cấu trúc cho phép thử ${testCase}, đồng thời metadata chính sách Endpoint xác định cần xác thực; điều này xác nhận ${vulnerability} trong phép thử này.`
   }
 
   const requiredCasesMatch = value.match(/^Required test cases have no result: (.+)$/)
@@ -447,7 +453,7 @@ export function localizeReportText(value) {
     /^Automatic selection is limited to (\d+) endpoint groups per scan; higher-priority candidates were selected first\.$/,
   )
   if (automaticSelectionMatch) {
-    return `Chọn tự động chỉ lấy ${automaticSelectionMatch[1]} nhóm địa chỉ mỗi lượt quét; các ứng viên ưu tiên cao hơn đã được chọn trước.`
+    return `Chọn tự động chỉ lấy ${automaticSelectionMatch[1]} nhóm Endpoint mỗi lượt quét; các ứng viên ưu tiên cao hơn đã được chọn trước.`
   }
 
   return value
