@@ -154,7 +154,7 @@ test('localizes known recommendations and remediation guidance without changing 
 
   assert.match(html, /Khả năng có điểm yếu trong phân quyền/)
   assert.match(html, /Khuyến nghị:/)
-  assert.match(html, /Rà soát chính sách phân quyền của endpoint\./)
+  assert.match(html, /Rà soát chính sách phân quyền của địa chỉ\./)
   assert.match(html, /Nguyên nhân có thể:/)
   assert.match(html, /Hành động đề xuất:/)
   assert.match(html, /Giới hạn:/)

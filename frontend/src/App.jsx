@@ -236,7 +236,7 @@ export function ApiTreeNode({ node, depth = 0 }) {
             const method =
               typeof endpoint.method === 'string' && endpoint.method
                 ? endpoint.method
-                : 'UNKNOWN'
+                : 'Không rõ'
             const sources = Array.isArray(endpoint.sources)
               ? endpoint.sources
               : Array.isArray(endpoint.discovery_sources)
@@ -273,7 +273,7 @@ export function ApiTreeNode({ node, depth = 0 }) {
                 ))}
                 {typeof endpoint.verification_status === 'string' && endpoint.verification_status && (
                   <Chip
-                    label={`Xác minh: ${endpoint.verification_status}`}
+                    label={`Xác minh: ${localizeReportText(endpoint.verification_status)}`}
                     size="small"
                     variant="outlined"
                   />
@@ -286,7 +286,7 @@ export function ApiTreeNode({ node, depth = 0 }) {
                   )}
                 {typeof endpoint.security_status === 'string' && endpoint.security_status && (
                   <Chip
-                    label={`Bảo mật: ${endpoint.security_status}`}
+                    label={`Bảo mật: ${localizeReportText(endpoint.security_status)}`}
                     size="small"
                     variant="outlined"
                   />
@@ -295,11 +295,11 @@ export function ApiTreeNode({ node, depth = 0 }) {
                   typeof endpoint.security_reason === 'string' &&
                   endpoint.security_reason && (
                   <Typography color="text.secondary" variant="caption">
-                    {endpoint.security_reason}
+                    {localizeReportText(endpoint.security_reason)}
                   </Typography>
                 )}
                 {typeof endpoint.classification === 'string' && endpoint.classification && (
-                  <Chip label={endpoint.classification} size="small" variant="outlined" />
+                  <Chip label={localizeReportText(endpoint.classification)} size="small" variant="outlined" />
                 )}
                 {endpoint.resolution_status === 'unresolved' && (
                   <Chip label="Chưa xác định tên máy chủ" size="small" variant="outlined" />
@@ -502,11 +502,11 @@ function DiscoveryResultsTable({ results }) {
 function DiscoveryCategoryFilter({ id, value, onChange }) {
   return (
     <FormControl size="small" sx={{ minWidth: 190 }}>
-      <InputLabel id={`${id}-label`}>Nhóm endpoint</InputLabel>
+      <InputLabel id={`${id}-label`}>Nhóm địa chỉ</InputLabel>
       <Select
         labelId={`${id}-label`}
         value={value}
-        label="Nhóm endpoint"
+        label="Nhóm địa chỉ"
         onChange={(event) => onChange(event.target.value)}
       >
         <MenuItem value="all">Tất cả</MenuItem>
@@ -774,7 +774,7 @@ function BolaCorrelationResults({ assessments, baselines, activeTests, summary }
           sx={{ mt: 1, pl: 1.5, borderLeft: '2px solid #475569' }}
         >
           <Typography variant="body2">
-            {assessment.method ?? 'UNKNOWN'} {assessment.resource_endpoint}: {assessment.assessment === 'not_tested'
+            {assessment.method ?? 'Không rõ'} {assessment.resource_endpoint}: {assessment.assessment === 'not_tested'
               ? 'Chưa kiểm tra'
               : assessment.assessment === 'inconclusive'
                 ? 'Chưa đủ thông tin'
@@ -1041,7 +1041,7 @@ export function FindingDetail({ findings, endpointAssessments, target, onClose }
           {isGatewayBypass
             ? `Kết quả kiểm tra: ${statusLabel}. Bài kiểm tra so sánh phản hồi qua cổng trung gian với truy cập trực tiếp đến dịch vụ nội bộ.`
             : isRateLimit
-              ? `Kết quả kiểm tra: ${statusLabel}. Bài kiểm tra gửi một nhóm request baseline rồi một nhóm request burst để xem endpoint có giới hạn số yêu cầu hay không.`
+              ? `Kết quả kiểm tra: ${statusLabel}. Bài kiểm tra gửi một nhóm dữ liệu nền rồi một nhóm đợt yêu cầu để xem địa chỉ có giới hạn số yêu cầu hay không.`
               : `Trạng thái: ${statusLabel}. Kết quả kiểm tra địa chỉ: ${localizeReportText(endpoint?.assessment ?? 'Not reported')}.${endpoint?.reason ? ` - ${localizeReportText(endpoint.reason)}` : ''}`}
         </Typography>
         <Typography variant="body2" color="text.secondary">
@@ -1061,7 +1061,7 @@ export function FindingDetail({ findings, endpointAssessments, target, onClose }
         {findings.some((item) => item.evidence) && (
           <Box component="details" sx={{ mt: 2 }}>
             <Box component="summary" sx={{ cursor: 'pointer', fontWeight: 600 }}>
-              Xem bằng chứng request / response đã ẩn thông tin nhạy cảm
+              Xem bằng chứng yêu cầu / phản hồi đã ẩn thông tin nhạy cảm
             </Box>
             {findings.filter((item) => item.evidence).map((item, index) => (
               <Box key={`${item.test_case}-${index}`} component="pre" sx={technicalEvidenceStyle}>
@@ -1418,7 +1418,7 @@ function ExecutiveSummary({ summary }) {
               : 'không có'}.
             {' '}Kết quả gửi yêu cầu: {localizeReportText(summary.jwt_authentication_workflow.login_attempt_status)}.
             {' '}Kết quả xác thực: {localizeReportText(summary.jwt_authentication_workflow.authentication_result)}.
-            {' '}Tìm thấy token/phiên đăng nhập: {summary.jwt_authentication_workflow.token_or_session_detected ? 'có' : 'không'}.
+            {' '}            Tìm thấy mã/phiên đăng nhập: {summary.jwt_authentication_workflow.token_or_session_detected ? 'có' : 'không'}.
           </Typography>
           {summary.jwt_authentication_workflow.selected_login_evidence_source?.length > 0 && (
             <Typography color="text.secondary" variant="body2">
@@ -1667,7 +1667,7 @@ function App() {
       try {
         jwtAllowlist = JSON.parse(jwtAllowlistText)
         if (!Array.isArray(jwtAllowlist)) {
-          throw new Error('Danh sách endpoint JWT phải là một mảng JSON.')
+          throw new Error('Danh sách địa chỉ JWT phải là một mảng JSON.')
         }
         const invalid = jwtAllowlist.find((entry) =>
           !entry
@@ -1681,7 +1681,7 @@ function App() {
           throw new Error('Mỗi mục trong danh sách JWT phải dùng phương thức HTTP được hỗ trợ và bắt đầu bằng /.')
         }
       } catch (caughtError) {
-        setError(localizeErrorText(caughtError.message) || 'Danh sách endpoint JWT không phải JSON hợp lệ.')
+        setError(localizeErrorText(caughtError.message) || 'Danh sách địa chỉ JWT không phải JSON hợp lệ.')
         return
       }
     }
@@ -1910,7 +1910,7 @@ function App() {
       setFileDiscoveryResults(payload.results ?? [])
       setFileDiscoverySummary(payload.summary ?? {})
     } catch (caughtError) {
-      setFileDiscoveryError(localizeErrorText(caughtError.message) || 'Không thể hoàn tất File Discovery.')
+      setFileDiscoveryError(localizeErrorText(caughtError.message) || 'Không thể hoàn tất bước tìm tệp.')
     } finally {
       setFileDiscoveryLoading(false)
     }
@@ -1995,19 +1995,19 @@ function App() {
       >
         <Typography variant="h4" sx={{ fontWeight: 700, mb: 1, color: '#E5E7EB' }}>
           {activePage === 'Dashboard' && 'Tổng quan bảo mật'}
-          {activePage === 'Scan' && 'Khám phá endpoint'}
+          {activePage === 'Scan' && 'Khám phá địa chỉ'}
           {activePage === 'File Discovery' && 'Khám phá file'}
-          {activePage === 'API Map' && 'Sơ đồ endpoint API'}
+          {activePage === 'API Map' && 'Sơ đồ địa chỉ API'}
           {activePage === 'Reports' && 'Báo cáo quét'}
           {activePage === 'Settings' && 'Cài đặt'}
           {activePage === 'Introduction' && 'Hướng dẫn'}
         </Typography>
 
         <Typography sx={{ mb: 4, color: '#94A3B8' }}>
-          {activePage === 'Dashboard' && 'Máy quét bảo mật Web & Microservice'}
-          {activePage === 'Scan' && 'Khám phá endpoint API bằng Kiterunner'}
+          {activePage === 'Dashboard' && 'Máy quét bảo mật web và vi dịch vụ'}
+          {activePage === 'Scan' && 'Khám phá địa chỉ API bằng Kiterunner'}
           {activePage === 'File Discovery' && 'Tìm file phổ biến và phân tích JavaScript'}
-          {activePage === 'API Map' && 'Trực quan hóa endpoint theo đường dẫn và phương thức'}
+          {activePage === 'API Map' && 'Trực quan hóa địa chỉ theo đường dẫn và phương thức'}
           {activePage === 'Reports' && 'Xem lại các kết quả quét'}
           {activePage === 'Settings' && 'Cấu hình máy quét'}
           {activePage === 'Introduction' && 'Tìm hiểu bảo mật API và cách đọc kết quả'}
@@ -2382,15 +2382,15 @@ function App() {
                   Phạm vi và giới hạn tìm kiếm
                 </Typography>
                 <Typography color="text.secondary" variant="body2" sx={{ mb: 2 }}>
-                  URL mục tiêu dùng để tìm địa chỉ và xác minh. File Discovery hiện chỉ
+                  URL mục tiêu dùng để tìm địa chỉ và xác minh. Tìm tệp hiện chỉ
                   chấp nhận mục tiêu nội bộ trên máy đang chạy MicroScan. Các URL cùng tên máy chủ
                   có thể được kiểm tra trên scheme hoặc cổng khác; tên máy chủ khác sẽ bị loại.
-                  Không theo dõi redirect.
+                  Không theo dõi chuyển hướng.
                 </Typography>
 
                 <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
                   <Box>
-                    <Typography variant="body2" sx={{ mb: 0.5 }}>Tốc độ request (mỗi giây, tối đa 5)</Typography>
+                    <Typography variant="body2" sx={{ mb: 0.5 }}>Tốc độ yêu cầu (mỗi giây, tối đa 5)</Typography>
                     <Box component="input" type="number" min="0.5" max="5" step="0.5" value={requestsPerSecond} onChange={(event) => setRequestsPerSecond(event.target.value)} sx={{ width: '100%', boxSizing: 'border-box', px: 1.5, py: 1.2, borderRadius: 1, border: '1px solid #334155', backgroundColor: '#111827', color: '#E5E7EB' }} />
                   </Box>
                   <Box>
@@ -2511,11 +2511,11 @@ function App() {
                       ) : visibleFileResults.map((item, index) => (
                         <TableRow key={`${item.method}-${item.url}-${index}`}>
                           <TableCell sx={{ maxWidth: 360, overflowWrap: 'anywhere' }}>{item.url}</TableCell>
-                          <TableCell>{item.method ?? 'UNKNOWN'}</TableCell>
+                          <TableCell>{item.method ?? 'Không rõ'}</TableCell>
                           <TableCell>{item.status_code ?? '-'}</TableCell>
                           <TableCell>{item.content_type ?? '-'}</TableCell>
-                          <TableCell>{(item.sources ?? []).map((source) => <Chip key={source} label={source} size="small" sx={{ mr: 0.5, mb: 0.5 }} />)}</TableCell>
-                          <TableCell>{item.verification_status ?? 'discovered'}</TableCell>
+                          <TableCell>{(item.sources ?? []).map((source) => <Chip key={source} label={localizeReportText(source)} size="small" sx={{ mr: 0.5, mb: 0.5 }} />)}</TableCell>
+                          <TableCell>{localizeReportText(item.verification_status ?? 'discovered')}</TableCell>
                           <TableCell>
                             {item.evidence?.length ? (
                               <Box component="details">
@@ -2896,14 +2896,14 @@ function App() {
                   />
                 </Box>
                 <Box sx={{ maxWidth: 260, mb: 2 }}>
-                  <Typography variant="body2" sx={{ mb: 0.5 }}>Ngân sách endpoint JWT</Typography>
-                  <Box component="input" type="number" min="1" max="100" aria-label="Ngân sách endpoint JWT" value={jwtEndpointBudget} onChange={(event) => { const value = Number(event.target.value); if (Number.isInteger(value) && value >= 1 && value <= 100) setJwtEndpointBudget(value) }} sx={{ boxSizing: 'border-box', width: '100%', px: 2, py: 1.5, borderRadius: 1, border: '1px solid #334155', backgroundColor: '#111827', color: '#E5E7EB', fontSize: '1rem' }} />
+                  <Typography variant="body2" sx={{ mb: 0.5 }}>Ngân sách địa chỉ JWT</Typography>
+                  <Box component="input" type="number" min="1" max="100" aria-label="Ngân sách địa chỉ JWT" value={jwtEndpointBudget} onChange={(event) => { const value = Number(event.target.value); if (Number.isInteger(value) && value >= 1 && value <= 100) setJwtEndpointBudget(value) }} sx={{ boxSizing: 'border-box', width: '100%', px: 2, py: 1.5, borderRadius: 1, border: '1px solid #334155', backgroundColor: '#111827', color: '#E5E7EB', fontSize: '1rem' }} />
                   <Typography color="text.secondary" variant="caption" sx={{ display: 'block', mt: 0.75 }}>
                     1-100; mặc định 5
                   </Typography>
                 </Box>
-                <Typography variant="subtitle1" sx={{ mb: 0.5 }}>Danh sách endpoint được phép</Typography>
-                <Box component="textarea"                 aria-label="Danh sách endpoint JWT được phép" value={jwtAllowlistText} placeholder={'[\n  {"method":"GET","path":"/api/orders"}\n]'} onChange={(event) => setJwtAllowlistText(event.target.value)} sx={{ boxSizing: 'border-box', width: '100%', maxWidth: 560, minHeight: 110, px: 2, py: 1.5, borderRadius: 1, border: '1px solid #334155', backgroundColor: '#111827', color: '#E5E7EB', fontFamily: 'monospace', fontSize: '0.9rem', resize: 'vertical' }} />
+                <Typography variant="subtitle1" sx={{ mb: 0.5 }}>Danh sách địa chỉ được phép</Typography>
+                <Box component="textarea"                 aria-label="Danh sách địa chỉ JWT được phép" value={jwtAllowlistText} placeholder={'[\n  {"method":"GET","path":"/api/orders"}\n]'} onChange={(event) => setJwtAllowlistText(event.target.value)} sx={{ boxSizing: 'border-box', width: '100%', maxWidth: 560, minHeight: 110, px: 2, py: 1.5, borderRadius: 1, border: '1px solid #334155', backgroundColor: '#111827', color: '#E5E7EB', fontFamily: 'monospace', fontSize: '0.9rem', resize: 'vertical' }} />
               </CardContent>
             </Card>
 
@@ -2914,8 +2914,8 @@ function App() {
                   <FormControlLabel disabled={loading} control={<Checkbox checked={selectedModules.bola} onChange={(event) => setSelectedModules((current) => ({ ...current, bola: event.target.checked }))} />} label="Bật trong lượt quét" />
                 </Box>
                 <Box sx={{ maxWidth: 260 }}>
-                  <Typography variant="body2" sx={{ mb: 0.5 }}>Ngân sách request BOLA</Typography>
-                  <Box component="input" type="number" min="1" max="100" aria-label="Ngân sách request BOLA" value={bolaRequestBudget} onChange={(event) => { const value = Number(event.target.value); if (Number.isInteger(value) && value >= 1 && value <= 100) setBolaRequestBudget(value) }} sx={{ boxSizing: 'border-box', width: '100%', px: 2, py: 1.5, borderRadius: 1, border: '1px solid #334155', backgroundColor: '#111827', color: '#E5E7EB', fontSize: '1rem' }} />
+                  <Typography variant="body2" sx={{ mb: 0.5 }}>Ngân sách yêu cầu BOLA</Typography>
+                  <Box component="input" type="number" min="1" max="100" aria-label="Ngân sách yêu cầu BOLA" value={bolaRequestBudget} onChange={(event) => { const value = Number(event.target.value); if (Number.isInteger(value) && value >= 1 && value <= 100) setBolaRequestBudget(value) }} sx={{ boxSizing: 'border-box', width: '100%', px: 2, py: 1.5, borderRadius: 1, border: '1px solid #334155', backgroundColor: '#111827', color: '#E5E7EB', fontSize: '1rem' }} />
                   <Typography color="text.secondary" variant="caption" sx={{ display: 'block', mt: 0.75 }}>
                     1-100; mặc định 10
                   </Typography>
@@ -2926,12 +2926,12 @@ function App() {
             <Card component="section">
               <CardContent>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-                  <Typography variant="h6">Rate Limit</Typography>
+                  <Typography variant="h6">Giới hạn số yêu cầu</Typography>
                   <FormControlLabel disabled={loading} control={<Checkbox checked={selectedModules.rate_limit} onChange={(event) => setSelectedModules((current) => ({ ...current, rate_limit: event.target.checked }))} />} label="Bật trong lượt quét" />
                 </Box>
                 <Box sx={{ maxWidth: 260 }}>
-                  <Typography variant="body2" sx={{ mb: 0.5 }}>Số request tối đa mỗi lượt quét</Typography>
-                  <Box component="input" type="number" min="1" max="1000" aria-label="Số request Rate Limit tối đa" value={rateLimitRequestBudget} onChange={(event) => { const value = Number(event.target.value); if (Number.isInteger(value) && value >= 1 && value <= 1000) setRateLimitRequestBudget(value) }} sx={{ boxSizing: 'border-box', width: '100%', px: 2, py: 1.5, borderRadius: 1, border: '1px solid #334155', backgroundColor: '#111827', color: '#E5E7EB', fontSize: '1rem' }} />
+                  <Typography variant="body2" sx={{ mb: 0.5 }}>Số yêu cầu tối đa mỗi lượt quét</Typography>
+                  <Box component="input" type="number" min="1" max="1000" aria-label="Số yêu cầu giới hạn số yêu cầu tối đa" value={rateLimitRequestBudget} onChange={(event) => { const value = Number(event.target.value); if (Number.isInteger(value) && value >= 1 && value <= 1000) setRateLimitRequestBudget(value) }} sx={{ boxSizing: 'border-box', width: '100%', px: 2, py: 1.5, borderRadius: 1, border: '1px solid #334155', backgroundColor: '#111827', color: '#E5E7EB', fontSize: '1rem' }} />
                   <Typography color="text.secondary" variant="caption" sx={{ display: 'block', mt: 0.75 }}>
                     1-1.000; mặc định 100
                   </Typography>
@@ -2942,7 +2942,7 @@ function App() {
             <Card component="section">
               <CardContent>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-                  <Typography variant="h6">Gateway Bypass</Typography>
+                  <Typography variant="h6">Kiểm tra truy cập qua cổng trung gian</Typography>
                   <FormControlLabel
                     disabled={loading}
                     control={(
@@ -2964,7 +2964,7 @@ function App() {
                       component="input"
                       type="number"
                       min="1"
-                      aria-label="Cổng bắt đầu Gateway Bypass"
+                      aria-label="Cổng bắt đầu kiểm tra truy cập qua cổng trung gian"
                       value={gatewayBypassPortStart}
                       placeholder="Tự động"
                       disabled={scanMode === 'full'}
@@ -2978,7 +2978,7 @@ function App() {
                       component="input"
                       type="number"
                       min="1"
-                      aria-label="Cổng kết thúc Gateway Bypass"
+                      aria-label="Cổng kết thúc kiểm tra truy cập qua cổng trung gian"
                       value={gatewayBypassPortEnd}
                       placeholder="Tự động"
                       disabled={scanMode === 'full'}
@@ -3023,14 +3023,14 @@ function App() {
                   </Box>
                   <Box>
                     <Typography variant="body2" sx={{ mb: 0.5 }}>
-                      Giới hạn đường dẫn File Discovery
+                      Giới hạn đường dẫn tìm tệp
                     </Typography>
                     <Box
                       component="input"
                       type="number"
                       min="1"
                       max={fileWordlistLimitMax}
-                      aria-label="Giới hạn đường dẫn File Discovery"
+                      aria-label="Giới hạn đường dẫn tìm tệp"
                       value={effectiveFileWordlistLimit}
                       onChange={(event) => {
                         const value = Number(event.target.value)
@@ -3056,14 +3056,14 @@ function App() {
                   </Box>
                   <Box>
                     <Typography variant="body2" sx={{ mb: 0.5 }}>
-                      Giới hạn route Kiterunner
+                      Giới hạn đường dẫn Kiterunner
                     </Typography>
                     <Box
                       component="input"
                       type="number"
                       min="1"
                       max={kiterunnerLimitMax}
-                      aria-label="Giới hạn route Kiterunner"
+                      aria-label="Giới hạn đường dẫn Kiterunner"
                       value={effectiveKiterunnerLimit}
                       onChange={(event) => {
                         const value = Number(event.target.value)

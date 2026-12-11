@@ -130,8 +130,8 @@ test('API Map component renders the 24-result inventory after scan completion', 
     assert.equal((html.match(/>GET</g) ?? []).length, 12)
     assert.equal((html.match(/>POST</g) ?? []).length, 12)
     assert.match(html, /\/api\/resource-23/)
-    assert.match(html, /Xác minh: discovered/)
-    assert.match(html, /Bảo mật: skipped/)
+    assert.match(html, /Xác minh: Đã tìm thấy/)
+    assert.match(html, /Bảo mật: Bị bỏ qua/)
   } finally {
     await server.close()
   }
@@ -268,11 +268,11 @@ test('Introduction navigation selects and opens the documentation page', async (
     assert.match(html, /Xác thực bị lỗi \/ JWT/)
     assert.match(html, /BOLA/)
     assert.match(html, /Giới hạn tốc độ/)
-    assert.match(html, /Gateway Bypass/)
+    assert.match(html, /Kiểm tra truy cập qua cổng trung gian/)
     assert.match(html, /Cách đọc kết quả/)
-    assert.match(html, /OWASP API Security Top 10 2023/)
-    assert.match(html, /Severity/)
-    assert.match(html, /Confidence/)
+    assert.match(html, /Top 10 bảo mật API 2023/)
+    assert.match(html, /Mức độ nghiêm trọng/)
+    assert.match(html, /Độ tin cậy/)
   } finally {
     await server.close()
   }
@@ -310,7 +310,7 @@ test('Gateway Bypass finding uses its own scope instead of an unrelated endpoint
     }))
 
     assert.match(html, /Kết quả kiểm tra: Đã xác nhận/)
-    assert.match(html, /Cổng trung gian từ chối request không đăng nhập/)
+    assert.match(html, /Cổng trung gian từ chối yêu cầu không đăng nhập/)
     assert.match(html, /Loại kiểm tra: Kiểm tra truy cập qua cổng trung gian/)
     assert.doesNotMatch(html, /Untested \/ skipped/)
   } finally {

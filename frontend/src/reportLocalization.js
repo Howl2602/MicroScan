@@ -3,6 +3,7 @@ const reportTranslations = {
   potential: 'Cần kiểm tra lại',
   inconclusive: 'Chưa đủ thông tin',
   not_tested: 'Chưa kiểm tra',
+  tested: 'Đã kiểm tra',
   'Partially tested': 'Đã kiểm tra một phần',
   'Not tested': 'Chưa kiểm tra',
   protected: 'Đã được bảo vệ',
@@ -22,6 +23,9 @@ const reportTranslations = {
   unavailable: 'Không có',
   unauthenticated: 'Chưa đăng nhập',
   authenticated: 'Đã đăng nhập',
+  authentication: 'Xác thực',
+  resource_by_id: 'Tài nguyên theo mã',
+  resource_collection: 'Nhóm tài nguyên',
   found: 'Đã tìm thấy',
   succeeded: 'Thành công',
   success: 'Thành công',
@@ -30,10 +34,10 @@ const reportTranslations = {
   sent: 'Đã gửi',
   not_sent: 'Chưa gửi',
   not_applicable: 'Không áp dụng',
-  without_token: 'Không có token',
-  invalid_token: 'Token không hợp lệ',
-  valid_token: 'Token hợp lệ',
-  expired_token: 'Token hết hạn',
+  without_token: 'Không có mã',
+  invalid_token: 'Mã không hợp lệ',
+  valid_token: 'Mã hợp lệ',
+  expired_token: 'Mã hết hạn',
   active_bola_detail: 'Kiểm tra quyền truy cập chi tiết',
   gateway_bypass: 'Kiểm tra truy cập qua cổng trung gian',
   controlled_burst: 'Kiểm tra giới hạn số yêu cầu',
@@ -60,7 +64,7 @@ const reportTranslations = {
   'login_succeeded': 'Đăng nhập thành công',
   'login_failed': 'Đăng nhập thất bại',
   'request_failed': 'Gửi yêu cầu thất bại',
-  'no_token': 'Không có token',
+  'no_token': 'Không có mã',
   'no_session': 'Không có phiên đăng nhập',
   'timeout': 'Hết thời gian chờ',
   'round_robin': 'Lần lượt',
@@ -93,38 +97,40 @@ const reportTranslations = {
   'No reason reported.': 'Chưa có lý do.',
   'Untested / skipped': 'Chưa kiểm tra / bị bỏ qua',
   'Not reported.': 'Chưa có thông tin.',
-  'Request scope not reported.': 'Chưa có thông tin về phạm vi request.',
+  'Request scope not reported.': 'Chưa có thông tin về phạm vi yêu cầu.',
   'No eligible discovered GET endpoints were tested for rate limiting.':
     'Không có địa chỉ GET phù hợp được kiểm tra giới hạn số yêu cầu.',
   'No endpoint assessments are available for this scan.':
     'Lượt quét này chưa có kết quả kiểm tra địa chỉ.',
   'No test cases recorded.': 'Chưa ghi nhận trường hợp kiểm tra nào.',
+  'Skipped and not-implemented cases are separate counts.':
+    'Các phép thử bị bỏ qua và chưa triển khai được tính riêng.',
   'No active BOLA requests were recorded. Active checks require an opted-in scan, an authenticated collection response, observed identifiers, and a discovered detail route.':
-    'Không có request kiểm tra BOLA chủ động. Để chạy, cần bật kiểm tra khi quét, có phản hồi đã xác thực, mã định danh và route chi tiết.',
+    'Không có yêu cầu kiểm tra BOLA chủ động. Để chạy, cần bật kiểm tra khi quét, có phản hồi đã xác thực, mã định danh và đường dẫn chi tiết.',
   'Direct service access bypasses Gateway control':
     'Truy cập trực tiếp dịch vụ bỏ qua kiểm soát của cổng trung gian',
   'The Gateway denied the anonymous request while the direct service returned non-empty structured data.':
-    'Cổng trung gian từ chối request không đăng nhập, nhưng dịch vụ trực tiếp trả dữ liệu có cấu trúc không rỗng.',
+    'Cổng trung gian từ chối yêu cầu không đăng nhập, nhưng dịch vụ trực tiếp trả dữ liệu có cấu trúc không rỗng.',
   'The Gateway denied the anonymous request while the direct service returned a successful API response; authorization impact needs review.':
-    'Cổng trung gian từ chối request không đăng nhập, nhưng dịch vụ trực tiếp trả phản hồi API thành công; cần xem lại ảnh hưởng đến phân quyền.',
+    'Cổng trung gian từ chối yêu cầu không đăng nhập, nhưng dịch vụ trực tiếp trả phản hồi API thành công; cần xem lại ảnh hưởng đến phân quyền.',
   'No HTTP 429 or Retry-After response was observed across the complete baseline and burst in the tested scope; this does not prove that no rate limit exists outside this test window.':
-    'Trong cả nhóm request baseline và burst đã kiểm tra, không thấy HTTP 429 hoặc phản hồi Retry-After. Điều này không chứng minh endpoint không có giới hạn ở ngoài cửa sổ kiểm tra.',
+    'Trong cả nhóm dữ liệu nền và đợt yêu cầu đã kiểm tra, không thấy HTTP 429 hoặc phản hồi Retry-After. Điều này không chứng minh địa chỉ không có giới hạn ở ngoài cửa sổ kiểm tra.',
   'controlled baseline and burst':
-    'Nhóm request baseline và burst có kiểm soát',
+    'Nhóm dữ liệu nền và đợt yêu cầu có kiểm soát',
   'Implement and verify a server-side rate-limit policy appropriate for the endpoint and caller identity; the tested request window is limited and cannot establish the absence of limits at other thresholds.':
-    'Thiết lập và kiểm tra chính sách giới hạn số yêu cầu ở phía máy chủ, phù hợp với endpoint và danh tính người gọi. Cửa sổ request đã kiểm tra còn hạn chế nên không thể xác nhận không có giới hạn ở ngưỡng khác.',
+    'Thiết lập và kiểm tra chính sách giới hạn số yêu cầu ở phía máy chủ, phù hợp với địa chỉ và danh tính người gọi. Cửa sổ yêu cầu đã kiểm tra còn hạn chế nên không thể xác nhận không có giới hạn ở ngưỡng khác.',
   'Automatic selection is limited to 1 endpoint groups per scan; higher-priority candidates were selected first.':
-    'Chọn tự động chỉ lấy 1 nhóm endpoint mỗi lượt quét; các ứng viên ưu tiên cao hơn đã được chọn trước.',
+    'Chọn tự động chỉ lấy 1 nhóm địa chỉ mỗi lượt quét; các ứng viên ưu tiên cao hơn đã được chọn trước.',
   'The direct service enforced an access-denial response.':
     'Dịch vụ trực tiếp đã trả phản hồi từ chối truy cập.',
   'The observed responses did not establish a Gateway-only access control.':
     'Các phản hồi quan sát được chưa đủ để xác nhận kiểm soát truy cập chỉ có ở cổng trung gian.',
   'Anonymous GET with identical headers through the Gateway and directly to the discovered local service.':
-    'Gửi GET không đăng nhập với cùng header, một lần qua cổng trung gian và một lần trực tiếp đến dịch vụ nội bộ đã tìm thấy.',
+    'Gửi GET không đăng nhập với cùng phần đầu, một lần qua cổng trung gian và một lần trực tiếp đến dịch vụ nội bộ đã tìm thấy.',
   'Restrict direct access to backend services and enforce the intended authentication and authorization policy at the service.':
-    'Hạn chế truy cập trực tiếp đến dịch vụ backend và thực thi chính sách xác thực, phân quyền dự kiến tại dịch vụ.',
+    'Hạn chế truy cập trực tiếp đến dịch vụ phía máy chủ và thực thi chính sách xác thực, phân quyền dự kiến tại dịch vụ.',
   'Discovery did not identify a protected-resource candidate or a 401/403 response.':
-    'Bước tìm địa chỉ chưa nhận ra endpoint tài nguyên cần bảo vệ hoặc phản hồi 401/403.',
+    'Bước tìm địa chỉ chưa nhận ra địa chỉ tài nguyên cần bảo vệ hoặc phản hồi 401/403.',
   'No rate limit detected in tested burst':
     'Chưa thấy giới hạn số yêu cầu trong lượt kiểm tra',
   'The authorization impact of the direct API response needs review.':
@@ -183,9 +189,9 @@ const reportTranslations = {
     'Chưa phát hiện lỗ hổng trong phạm vi đã kiểm tra.',
   'Unauthenticated access to a resource': 'Truy cập tài nguyên không cần xác thực',
   'Protected data returned for an invalid-token probe':
-    'Dữ liệu được bảo vệ đã được trả về khi kiểm tra token không hợp lệ',
+    'Dữ liệu được bảo vệ đã được trả về khi kiểm tra mã không hợp lệ',
   'Protected data returned for an expired-token probe':
-    'Dữ liệu được bảo vệ đã được trả về khi kiểm tra token hết hạn',
+    'Dữ liệu được bảo vệ đã được trả về khi kiểm tra mã hết hạn',
   'Potential authorization weakness': 'Khả năng có điểm yếu trong phân quyền',
   'Authorization issue': 'Vấn đề phân quyền',
   'Confirmed Broken Object Level Authorization (BOLA)':
@@ -193,67 +199,67 @@ const reportTranslations = {
   'Potential unauthorized object access':
     'Có thể truy cập trái phép vào đối tượng',
   "Review the endpoint's authorization policy.":
-    'Rà soát chính sách phân quyền của endpoint.',
+    'Rà soát chính sách phân quyền của địa chỉ.',
   'Review and enforce the intended authorization policy.':
     'Rà soát và thực thi chính sách phân quyền dự kiến.',
   'Review whether this resource is intended to be public. If it is protected, enforce authentication and authorization on the server for every request.':
-    'Xác nhận tài nguyên này có được phép truy cập công khai hay không. Nếu cần bảo vệ, hãy yêu cầu xác thực và phân quyền ở máy chủ cho mọi request.',
+    'Xác nhận tài nguyên này có được phép truy cập công khai hay không. Nếu cần bảo vệ, hãy yêu cầu xác thực và phân quyền ở máy chủ cho mọi yêu cầu.',
   "Verify JWT signature, issuer, audience, expiry, and required claims before authorizing access; confirm the route's intended access policy.":
-    'Kiểm tra chữ ký JWT, đơn vị phát hành, đối tượng nhận, thời hạn và các claim bắt buộc trước khi cấp quyền truy cập; xác nhận chính sách truy cập dự kiến của route.',
+    'Kiểm tra chữ ký JWT, đơn vị phát hành, đối tượng nhận, thời hạn và các mệnh đề bắt buộc trước khi cấp quyền truy cập; xác nhận chính sách truy cập dự kiến của đường dẫn.',
   'Enforce JWT expiration and reject expired tokens before authorizing access.':
-    'Bắt buộc kiểm tra thời hạn JWT và từ chối token hết hạn trước khi cấp quyền truy cập.',
+    'Bắt buộc kiểm tra thời hạn JWT và từ chối mã hết hạn trước khi cấp quyền truy cập.',
   'The response contained resource-shaped data without a token. Confirm whether the endpoint is intended to be public before changing its behavior.':
-    'Phản hồi có dữ liệu giống tài nguyên dù request không có token. Hãy xác nhận endpoint có được phép công khai trước khi thay đổi hành vi.',
+    'Phản hồi có dữ liệu giống tài nguyên dù yêu cầu không có mã. Hãy xác nhận địa chỉ có được phép công khai trước khi thay đổi hành vi.',
   'Document whether this endpoint is public or requires authentication.':
-    'Ghi rõ endpoint này được truy cập công khai hay yêu cầu xác thực.',
+    'Ghi rõ địa chỉ này được truy cập công khai hay yêu cầu xác thực.',
   'If protected, require an authenticated principal on every request.':
-    'Nếu endpoint cần bảo vệ, hãy yêu cầu danh tính đã xác thực trong mọi request.',
+    'Nếu địa chỉ cần bảo vệ, hãy yêu cầu danh tính đã xác thực trong mọi yêu cầu.',
   'Enforce resource, tenant, and role authorization in the service layer.':
-    'Thực thi phân quyền theo tài nguyên, tenant và vai trò ở tầng dịch vụ.',
+    'Thực thi phân quyền theo tài nguyên, khách thuê và vai trò ở tầng dịch vụ.',
   'Return a denial response without resource data when access is not allowed.':
     'Trả về phản hồi từ chối và không kèm dữ liệu tài nguyên khi không được phép truy cập.',
   'Repeat the request without credentials and confirm only intended public data is returned.':
-    'Gửi lại request không có thông tin xác thực và xác nhận chỉ dữ liệu được phép công khai mới được trả về.',
+    'Gửi lại yêu cầu không có thông tin xác thực và xác nhận chỉ dữ liệu được phép công khai mới được trả về.',
   'Confirm an authorized user can still access permitted data.':
     'Xác nhận người dùng được cấp quyền vẫn truy cập được dữ liệu phù hợp.',
   "Confirm the endpoint's intended access policy; public data is not a vulnerability by itself.":
-    'Xác nhận chính sách truy cập dự kiến của endpoint; dữ liệu công khai tự nó không phải là lỗ hổng.',
+    'Xác nhận chính sách truy cập dự kiến của địa chỉ; dữ liệu công khai tự nó không phải là lỗ hổng.',
   'Resource-shaped data was returned for an invalid-token probe. Review whether the service validates the token before returning protected data.':
-    'Dữ liệu giống tài nguyên đã được trả về khi kiểm tra token không hợp lệ. Hãy rà soát việc dịch vụ xác thực token trước khi trả dữ liệu được bảo vệ.',
+    'Dữ liệu giống tài nguyên đã được trả về khi kiểm tra mã không hợp lệ. Hãy rà soát việc dịch vụ xác thực mã trước khi trả dữ liệu được bảo vệ.',
   'Verify token signatures using a server-configured allowlist of algorithms.':
-    'Xác minh chữ ký token bằng danh sách thuật toán được cấu hình phía máy chủ.',
+    'Xác minh chữ ký mã bằng danh sách thuật toán được cấu hình phía máy chủ.',
   'Validate issuer, audience, expiry, and required claims.':
-    'Kiểm tra đơn vị phát hành, đối tượng nhận, thời hạn và các claim bắt buộc.',
+    'Kiểm tra đơn vị phát hành, đối tượng nhận, thời hạn và các mệnh đề bắt buộc.',
   'Reject invalid credentials before loading or returning protected resources.':
     'Từ chối thông tin xác thực không hợp lệ trước khi tải hoặc trả về tài nguyên được bảo vệ.',
   'Apply authorization checks to the requested resource after authentication.':
     'Kiểm tra quyền đối với tài nguyên được yêu cầu sau khi xác thực.',
   'Confirm missing, malformed, and invalid-signature tokens are denied.':
-    'Xác nhận token bị thiếu, sai định dạng hoặc có chữ ký không hợp lệ đều bị từ chối.',
+    'Xác nhận mã bị thiếu, sai định dạng hoặc có chữ ký không hợp lệ đều bị từ chối.',
   'Confirm a valid authorized token can access permitted data.':
-    'Xác nhận token hợp lệ và được cấp quyền có thể truy cập dữ liệu phù hợp.',
+    'Xác nhận mã hợp lệ và được cấp quyền có thể truy cập dữ liệu phù hợp.',
   "Use the endpoint's intended authentication policy to interpret the observed response.":
-    'Dựa trên chính sách xác thực dự kiến của endpoint để đánh giá phản hồi quan sát được.',
+    'Dựa trên chính sách xác thực dự kiến của địa chỉ để đánh giá phản hồi quan sát được.',
   'If an expired-token probe is supported, the service must reject expired credentials before returning protected data.':
-    'Nếu có kiểm tra token hết hạn, dịch vụ phải từ chối thông tin xác thực hết hạn trước khi trả dữ liệu được bảo vệ.',
+    'Nếu có kiểm tra mã hết hạn, dịch vụ phải từ chối thông tin xác thực hết hạn trước khi trả dữ liệu được bảo vệ.',
   'Validate the token expiration claim on every authenticated request.':
-    'Kiểm tra claim thời hạn token trong mọi request đã xác thực.',
+    'Kiểm tra mệnh đề thời hạn mã trong mọi yêu cầu đã xác thực.',
   'Reject expired tokens and require the documented re-authentication flow.':
-    'Từ chối token hết hạn và yêu cầu thực hiện quy trình xác thực lại đã được quy định.',
+    'Từ chối mã hết hạn và yêu cầu thực hiện quy trình xác thực lại đã được quy định.',
   'Keep token refresh handling separate from resource authorization.':
-    'Tách riêng việc làm mới token khỏi quy trình phân quyền tài nguyên.',
+    'Tách riêng việc làm mới mã khỏi quy trình phân quyền tài nguyên.',
   'Confirm an expired token is denied and does not return protected data.':
-    'Xác nhận token hết hạn bị từ chối và không trả dữ liệu được bảo vệ.',
+    'Xác nhận mã hết hạn bị từ chối và không trả dữ liệu được bảo vệ.',
   'Confirm a valid, unexpired token retains its intended access.':
-    'Xác nhận token hợp lệ, chưa hết hạn vẫn có quyền truy cập như dự kiến.',
+    'Xác nhận mã hợp lệ, chưa hết hạn vẫn có quyền truy cập như dự kiến.',
   'Expired-token probing is not currently implemented by MicroScan.':
-    'MicroScan hiện chưa triển khai kiểm tra token hết hạn.',
+    'MicroScan hiện chưa triển khai kiểm tra mã hết hạn.',
   'An authenticated request returned data for an identifier outside the captured collection baseline; verify object-level authorization.':
-    'Request đã xác thực trả về dữ liệu của mã định danh nằm ngoài dữ liệu nền đã thu thập; hãy kiểm tra phân quyền ở cấp đối tượng.',
+    'Yêu cầu đã xác thực trả về dữ liệu của mã định danh nằm ngoài dữ liệu nền đã thu thập; hãy kiểm tra phân quyền ở cấp đối tượng.',
   'Derive the caller identity from the authenticated server-side principal.':
-    'Lấy danh tính người gọi từ principal đã xác thực ở phía máy chủ.',
+    'Lấy danh tính người gọi từ danh tính đã xác thực ở phía máy chủ.',
   'Constrain resource lookups by owner, tenant, or an explicit access policy.':
-    'Giới hạn truy vấn tài nguyên theo chủ sở hữu, tenant hoặc chính sách truy cập cụ thể.',
+    'Giới hạn truy vấn tài nguyên theo chủ sở hữu, khách thuê hoặc chính sách truy cập cụ thể.',
   'Deny access when the caller lacks permission; do not rely on unguessable IDs.':
     'Từ chối truy cập khi người gọi không có quyền; không dựa vào mã định danh khó đoán.',
   'Apply the authorization check consistently to every operation on the object.':
@@ -265,45 +271,45 @@ const reportTranslations = {
   'An out-of-baseline response alone does not establish ownership or intended access policy.':
     'Chỉ riêng phản hồi khác dữ liệu nền chưa đủ để xác định quyền sở hữu hoặc chính sách truy cập dự kiến.',
   'No throttling response was observed in the tested request window; review whether this endpoint needs a server-side rate-limit policy.':
-    'Không quan sát thấy phản hồi giới hạn tốc độ trong khoảng request đã kiểm tra; hãy đánh giá endpoint có cần chính sách rate limit ở phía máy chủ hay không.',
+    'Không quan sát thấy phản hồi giới hạn tốc độ trong khoảng yêu cầu đã kiểm tra; hãy đánh giá địa chỉ có cần chính sách giới hạn số yêu cầu ở phía máy chủ hay không.',
   'Define limits appropriate to endpoint cost and caller identity.':
-    'Xác định giới hạn phù hợp với chi phí xử lý của endpoint và danh tính người gọi.',
+    'Xác định giới hạn phù hợp với chi phí xử lý của địa chỉ và danh tính người gọi.',
   'Enforce limits server-side, considering account, IP, and relevant resource keys.':
     'Thực thi giới hạn ở phía máy chủ, xét theo tài khoản, IP và các khóa tài nguyên liên quan.',
   'Return HTTP 429 and a suitable Retry-After value when the limit is exceeded.':
     'Trả về HTTP 429 cùng giá trị Retry-After phù hợp khi vượt giới hạn.',
   'Ensure proxy configuration does not let callers spoof their source identity.':
-    'Đảm bảo cấu hình proxy không cho phép người gọi giả mạo danh tính nguồn.',
+    'Đảm bảo cấu hình máy chuyển tiếp không cho phép người gọi giả mạo danh tính nguồn.',
   'Repeat a controlled burst below and above the configured limit.':
-    'Thực hiện lại một đợt request có kiểm soát ở cả dưới và trên giới hạn đã cấu hình.',
+    'Thực hiện lại một đợt yêu cầu có kiểm soát ở cả dưới và trên giới hạn đã cấu hình.',
   'Confirm excess requests are throttled and normal traffic recovers as expected.':
-    'Xác nhận request vượt giới hạn bị điều tiết và lưu lượng bình thường phục hồi như dự kiến.',
+    'Xác nhận yêu cầu vượt giới hạn bị điều tiết và lưu lượng bình thường phục hồi như dự kiến.',
   'A bounded burst cannot establish the absence of limits at other thresholds or time windows.':
-    'Một đợt request có giới hạn không thể xác nhận rằng không có giới hạn ở ngưỡng hoặc khoảng thời gian khác.',
+    'Một đợt yêu cầu có giới hạn không thể xác nhận rằng không có giới hạn ở ngưỡng hoặc khoảng thời gian khác.',
   'Direct service access produced structured data while the Gateway response differed; verify that intended Gateway controls cannot be bypassed.':
-    'Truy cập trực tiếp dịch vụ trả về dữ liệu có cấu trúc khác với phản hồi từ Gateway; hãy xác minh các biện pháp kiểm soát dự kiến của Gateway không thể bị vượt qua.',
+    'Truy cập trực tiếp dịch vụ trả về dữ liệu có cấu trúc khác với phản hồi từ cổng trung gian; hãy xác minh các biện pháp kiểm soát dự kiến của cổng trung gian không thể bị vượt qua.',
   'Restrict network access so only approved Gateway components can reach backend services.':
-    'Giới hạn truy cập mạng để chỉ các thành phần Gateway được phê duyệt mới có thể kết nối dịch vụ backend.',
+    'Giới hạn truy cập mạng để chỉ các thành phần cổng trung gian được phê duyệt mới có thể kết nối dịch vụ phía máy chủ.',
   'Enforce authentication and authorization at the service as well as the Gateway.':
-    'Thực thi xác thực và phân quyền ở cả dịch vụ lẫn Gateway.',
+    'Thực thi xác thực và phân quyền ở cả dịch vụ lẫn cổng trung gian.',
   'Review service bindings, firewall rules, and deployment exposure.':
-    'Rà soát cấu hình binding dịch vụ, quy tắc tường lửa và phạm vi phơi lộ khi triển khai.',
+    'Rà soát cấu hình lắng nghe dịch vụ, quy tắc tường lửa và phạm vi phơi lộ khi triển khai.',
   'Avoid relying on Gateway-only controls for sensitive operations.':
-    'Không chỉ dựa vào kiểm soát tại Gateway đối với các thao tác nhạy cảm.',
+    'Không chỉ dựa vào kiểm soát tại cổng trung gian đối với các thao tác nhạy cảm.',
   'Confirm direct unauthenticated access to the service is blocked or equivalently protected.':
     'Xác nhận truy cập trực tiếp không xác thực đến dịch vụ bị chặn hoặc được bảo vệ tương đương.',
   'Confirm intended requests through the Gateway continue to work.':
-    'Xác nhận các request hợp lệ qua Gateway vẫn hoạt động.',
+    'Xác nhận các yêu cầu hợp lệ qua cổng trung gian vẫn hoạt động.',
   'Review the compared evidence and intended architecture before treating a potential result as confirmed.':
     'Rà soát bằng chứng so sánh và kiến trúc dự kiến trước khi xác nhận kết quả tiềm ẩn.',
   "Review the endpoint's intended authentication and authorization policy.":
-    'Rà soát chính sách xác thực và phân quyền dự kiến của endpoint.',
+    'Rà soát chính sách xác thực và phân quyền dự kiến của địa chỉ.',
   'Confirm the expected access policy with the service owner.':
     'Xác nhận chính sách truy cập mong muốn với chủ sở hữu dịch vụ.',
   'Enforce authentication and resource-level authorization on the server where required.':
     'Thực thi xác thực và phân quyền ở cấp tài nguyên trên máy chủ khi cần.',
   'Repeat the same request condition after the change.':
-    'Lặp lại cùng điều kiện request sau khi thay đổi.',
+    'Lặp lại cùng điều kiện yêu cầu sau khi thay đổi.',
   'Confirm both permitted and denied access cases behave as intended.':
     'Xác nhận cả trường hợp được phép và bị từ chối đều hoạt động đúng dự kiến.',
   'This guidance is generic because no specific remediation template matches this test case.':
