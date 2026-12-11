@@ -1,10 +1,197 @@
 const reportTranslations = {
+  confirmed: 'Đã xác nhận',
+  potential: 'Cần kiểm tra lại',
+  inconclusive: 'Chưa đủ thông tin',
+  not_tested: 'Chưa kiểm tra',
+  'Partially tested': 'Đã kiểm tra một phần',
+  'Not tested': 'Chưa kiểm tra',
+  protected: 'Đã được bảo vệ',
+  completed: 'Đã hoàn tất',
+  failed: 'Gặp lỗi',
+  error: 'Gặp lỗi',
+  cancelled: 'Đã dừng',
+  running: 'Đang chạy',
+  skipped: 'Bị bỏ qua',
+  discovered: 'Đã tìm thấy',
+  verified: 'Đã xác minh',
+  blocked: 'Bị chặn',
+  not_found: 'Không tìm thấy',
+  not_confirmed: 'Chưa xác nhận',
+  unknown: 'Chưa rõ',
+  UNKNOWN: 'Không rõ',
+  unavailable: 'Không có',
+  unauthenticated: 'Chưa đăng nhập',
+  authenticated: 'Đã đăng nhập',
+  found: 'Đã tìm thấy',
+  succeeded: 'Thành công',
+  success: 'Thành công',
+  selected: 'Đã chọn',
+  not_selected: 'Chưa chọn',
+  sent: 'Đã gửi',
+  not_sent: 'Chưa gửi',
+  not_applicable: 'Không áp dụng',
+  without_token: 'Không có token',
+  invalid_token: 'Token không hợp lệ',
+  valid_token: 'Token hợp lệ',
+  expired_token: 'Token hết hạn',
+  active_bola_detail: 'Kiểm tra quyền truy cập chi tiết',
+  gateway_bypass: 'Kiểm tra truy cập qua cổng trung gian',
+  controlled_burst: 'Kiểm tra giới hạn số yêu cầu',
+  'API Discovery': 'Tìm kiếm API',
+  'File Discovery': 'Tìm kiếm tệp',
+  'Gateway Bypass': 'Kiểm tra truy cập qua cổng trung gian',
+  'Gateway Bypass diagnostics': 'Chi tiết kiểm tra truy cập qua cổng trung gian',
+  'JWT / Authentication': 'JWT / Xác thực',
+  'Rate Limit': 'Giới hạn số yêu cầu',
+  kiterunner_seeded: 'Kiterunner theo danh sách gợi ý',
+  gateway_verification: 'Xác minh cổng trung gian',
+  wordlist: 'Danh sách đường dẫn',
+  'Discovery only': 'Chỉ tìm kiếm địa chỉ',
+  'No target selected': 'Chưa chọn mục tiêu',
+  'Other security finding': 'Vấn đề bảo mật khác',
+  'Active BOLA requests': 'Yêu cầu kiểm tra BOLA chủ động',
+  'not_vulnerable_in_test': 'Không phát hiện vấn đề trong phép thử',
+  'not_detected_in_this_test': 'Không phát hiện vấn đề trong phép thử',
+  'http_success': 'HTTP thành công',
+  'out_of_baseline': 'Khác dữ liệu đối chiếu',
+  'matched_baseline': 'Khớp dữ liệu đối chiếu',
+  'not_correlated': 'Chưa đối chiếu được',
+  'captured': 'Đã ghi nhận',
+  'login_succeeded': 'Đăng nhập thành công',
+  'login_failed': 'Đăng nhập thất bại',
+  'request_failed': 'Gửi yêu cầu thất bại',
+  'no_token': 'Không có token',
+  'no_session': 'Không có phiên đăng nhập',
+  'timeout': 'Hết thời gian chờ',
+  'round_robin': 'Lần lượt',
+  'top_n': 'Chọn các mục đầu danh sách',
+  'all_eligible': 'Tất cả mục đủ điều kiện',
+  'HTTP status': 'Mã HTTP',
+  'Rate Limit Testing': 'Kiểm tra giới hạn số yêu cầu',
+  'Gateway Bypass did not complete with comparable service evidence.':
+    'Bước kiểm tra cổng trung gian chưa có đủ bằng chứng để so sánh.',
+  'Some discovered endpoints were not actually tested.':
+    'Một số địa chỉ tìm thấy chưa được kiểm tra.',
+  'One or more test cases were skipped.':
+    'Có phép thử đã bị bỏ qua.',
+  'One or more test cases were inconclusive.':
+    'Có phép thử chưa đủ thông tin để kết luận.',
+  'One or more test cases had request errors.':
+    'Có phép thử gặp lỗi khi gửi yêu cầu.',
+  'Some JWT test cases are not implemented.':
+    'Một số phép thử JWT chưa được triển khai.',
+  'Scan failed before evidence collection completed.':
+    'Lượt quét gặp lỗi trước khi thu thập đủ thông tin.',
+  'unknown content type': 'Không rõ loại nội dung',
+  'No response': 'Không có phản hồi',
+  Confirmed: 'Đã xác nhận',
+  Potential: 'Cần kiểm tra lại',
+  Inconclusive: 'Chưa đủ thông tin',
+  'Not detected in this test': 'Chưa phát hiện trong lần kiểm tra này',
+  'Not implemented': 'Chưa được triển khai',
+  'Not reported': 'Chưa có thông tin',
+  'No reason reported.': 'Chưa có lý do.',
+  'Untested / skipped': 'Chưa kiểm tra / bị bỏ qua',
+  'Not reported.': 'Chưa có thông tin.',
+  'Request scope not reported.': 'Chưa có thông tin về phạm vi request.',
+  'No eligible discovered GET endpoints were tested for rate limiting.':
+    'Không có địa chỉ GET phù hợp được kiểm tra giới hạn số yêu cầu.',
+  'No endpoint assessments are available for this scan.':
+    'Lượt quét này chưa có kết quả kiểm tra địa chỉ.',
+  'No test cases recorded.': 'Chưa ghi nhận trường hợp kiểm tra nào.',
+  'No active BOLA requests were recorded. Active checks require an opted-in scan, an authenticated collection response, observed identifiers, and a discovered detail route.':
+    'Không có request kiểm tra BOLA chủ động. Để chạy, cần bật kiểm tra khi quét, có phản hồi đã xác thực, mã định danh và route chi tiết.',
+  'Direct service access bypasses Gateway control':
+    'Truy cập trực tiếp dịch vụ bỏ qua kiểm soát của cổng trung gian',
+  'The Gateway denied the anonymous request while the direct service returned non-empty structured data.':
+    'Cổng trung gian từ chối request không đăng nhập, nhưng dịch vụ trực tiếp trả dữ liệu có cấu trúc không rỗng.',
+  'The Gateway denied the anonymous request while the direct service returned a successful API response; authorization impact needs review.':
+    'Cổng trung gian từ chối request không đăng nhập, nhưng dịch vụ trực tiếp trả phản hồi API thành công; cần xem lại ảnh hưởng đến phân quyền.',
+  'No HTTP 429 or Retry-After response was observed across the complete baseline and burst in the tested scope; this does not prove that no rate limit exists outside this test window.':
+    'Trong cả nhóm request baseline và burst đã kiểm tra, không thấy HTTP 429 hoặc phản hồi Retry-After. Điều này không chứng minh endpoint không có giới hạn ở ngoài cửa sổ kiểm tra.',
+  'controlled baseline and burst':
+    'Nhóm request baseline và burst có kiểm soát',
+  'Implement and verify a server-side rate-limit policy appropriate for the endpoint and caller identity; the tested request window is limited and cannot establish the absence of limits at other thresholds.':
+    'Thiết lập và kiểm tra chính sách giới hạn số yêu cầu ở phía máy chủ, phù hợp với endpoint và danh tính người gọi. Cửa sổ request đã kiểm tra còn hạn chế nên không thể xác nhận không có giới hạn ở ngưỡng khác.',
+  'Automatic selection is limited to 1 endpoint groups per scan; higher-priority candidates were selected first.':
+    'Chọn tự động chỉ lấy 1 nhóm endpoint mỗi lượt quét; các ứng viên ưu tiên cao hơn đã được chọn trước.',
+  'The direct service enforced an access-denial response.':
+    'Dịch vụ trực tiếp đã trả phản hồi từ chối truy cập.',
+  'The observed responses did not establish a Gateway-only access control.':
+    'Các phản hồi quan sát được chưa đủ để xác nhận kiểm soát truy cập chỉ có ở cổng trung gian.',
+  'Anonymous GET with identical headers through the Gateway and directly to the discovered local service.':
+    'Gửi GET không đăng nhập với cùng header, một lần qua cổng trung gian và một lần trực tiếp đến dịch vụ nội bộ đã tìm thấy.',
+  'Restrict direct access to backend services and enforce the intended authentication and authorization policy at the service.':
+    'Hạn chế truy cập trực tiếp đến dịch vụ backend và thực thi chính sách xác thực, phân quyền dự kiến tại dịch vụ.',
+  'Discovery did not identify a protected-resource candidate or a 401/403 response.':
+    'Bước tìm địa chỉ chưa nhận ra endpoint tài nguyên cần bảo vệ hoặc phản hồi 401/403.',
+  'No rate limit detected in tested burst':
+    'Chưa thấy giới hạn số yêu cầu trong lượt kiểm tra',
+  'The authorization impact of the direct API response needs review.':
+    'Cần xem lại ảnh hưởng phân quyền của phản hồi API trực tiếp.',
+  'The report contains evidence for this finding.':
+    'Báo cáo có bằng chứng liên quan đến kết quả này.',
+  'The scan recorded evidence that may indicate a security issue at this endpoint.':
+    'Lượt quét ghi nhận dấu hiệu có thể liên quan đến vấn đề bảo mật tại địa chỉ này.',
+  'An object may be accessible without confirming that the requester is authorized to access it.':
+    'Có thể truy cập một đối tượng mà chưa xác nhận người gửi yêu cầu có quyền hay không.',
+  'The endpoint may return protected data without successfully enforcing the expected authentication checks.':
+    'Địa chỉ này có thể trả dữ liệu được bảo vệ mà chưa kiểm tra xác thực đúng cách.',
+  'Vulnerabilities Confirmed': 'Đã xác nhận lỗ hổng',
+  'Potential Vulnerabilities Found': 'Có dấu hiệu cần kiểm tra lại',
+  'Scan Failed': 'Lượt quét gặp lỗi',
+  'Inconclusive — Further Testing Required': 'Chưa đủ thông tin để kết luận',
+  'No Vulnerabilities Detected in Tested Scope': 'Chưa thấy lỗ hổng trong phần đã kiểm tra',
+  'At least one vulnerability was confirmed by the collected evidence.':
+    'Bằng chứng cho thấy có ít nhất một lỗ hổng.',
+  'Evidence indicates potential vulnerabilities, but further validation is needed before confirmation.':
+    'Có dấu hiệu về lỗ hổng, nhưng cần kiểm tra thêm trước khi kết luận.',
+  'The scan failed before sufficient evidence could be collected.':
+    'Lượt quét gặp lỗi trước khi thu thập đủ bằng chứng.',
+  'No vulnerabilities were confirmed in the completed checks. However, coverage is incomplete, so the system cannot be concluded free of vulnerabilities.':
+    'Các phép thử đã hoàn tất chưa xác nhận lỗ hổng. Nhưng phạm vi còn thiếu nên chưa thể nói hệ thống không có lỗ hổng.',
+  'No vulnerabilities were detected in the fully completed tested scope. This does not establish that the system is secure outside that scope.':
+    'Phần đã quét đầy đủ không thấy lỗ hổng. Kết quả này không chứng minh các phần ngoài phạm vi an toàn.',
+  'JWT authentication checks for scoped discovered HTTP endpoints; findings apply to the individual endpoint and request condition.':
+    'Kiểm tra xác thực JWT trên các địa chỉ HTTP được chọn. Kết quả áp dụng cho từng địa chỉ và điều kiện gửi yêu cầu cụ thể.',
+  'Anonymous GET checks for static endpoints from Discovery and verified local service ports only.':
+    'Chỉ kiểm tra GET không cần đăng nhập trên các địa chỉ tĩnh và cổng dịch vụ nội bộ đã xác minh.',
+  'JWT endpoint GET probes only; excludes Discovery, login, and rate-limit module requests.':
+    'Chỉ tính các yêu cầu GET kiểm tra JWT; không tính yêu cầu tìm địa chỉ, đăng nhập và kiểm tra giới hạn số yêu cầu.',
+  "Summary skipped_tests excludes not_implemented_test_cases. Both have raw status 'skipped'; these displayed summary buckets are mutually exclusive.":
+    'Số phép thử bị bỏ qua không tính các phép thử chưa được triển khai. Hai nhóm được tách riêng để không đếm trùng.',
+  'The scan was cancelled before all tests completed.':
+    'Lượt quét đã dừng trước khi hoàn tất các phép thử.',
+  'The scan was cancelled before completion.':
+    'Lượt quét đã dừng trước khi hoàn tất.',
+  'Scan Cancelled': 'Đã dừng lượt quét',
+  'Scan completed': 'Đã hoàn tất lượt quét',
+  'Inconclusive - Further Testing Required': 'Chưa đủ thông tin để kết luận',
+  'JWT endpoint requests sent': 'Số yêu cầu JWT đã gửi',
+  'JWT endpoint coverage': 'Phạm vi kiểm tra JWT',
+  'Authentication available': 'Có xác thực',
+  'Not individually checked': 'Chưa kiểm tra riêng',
+  'No verified service origins were found from Discovery routes or their shared prefixes.':
+    'Không tìm thấy địa chỉ dịch vụ nào được xác minh từ các đường dẫn đã khám phá.',
+  'No active BOLA requests were recorded.':
+    'Không ghi nhận yêu cầu kiểm tra BOLA chủ động nào.',
+  'No vulnerabilities detected in tested scope':
+    'Chưa thấy lỗ hổng trong phần đã kiểm tra',
+  'Rate limiting detected': 'Đã phát hiện giới hạn số yêu cầu',
+  'Gateway Bypass did not run.': 'Không chạy bước kiểm tra cổng trung gian.',
+  'No vulnerabilities were detected in the tested scope.':
+    'Chưa phát hiện lỗ hổng trong phạm vi đã kiểm tra.',
   'Unauthenticated access to a resource': 'Truy cập tài nguyên không cần xác thực',
   'Protected data returned for an invalid-token probe':
     'Dữ liệu được bảo vệ đã được trả về khi kiểm tra token không hợp lệ',
   'Protected data returned for an expired-token probe':
     'Dữ liệu được bảo vệ đã được trả về khi kiểm tra token hết hạn',
   'Potential authorization weakness': 'Khả năng có điểm yếu trong phân quyền',
+  'Authorization issue': 'Vấn đề phân quyền',
+  'Confirmed Broken Object Level Authorization (BOLA)':
+    'Đã xác nhận lỗi phân quyền ở cấp đối tượng (BOLA)',
+  'Potential unauthorized object access':
+    'Có thể truy cập trái phép vào đối tượng',
   "Review the endpoint's authorization policy.":
     'Rà soát chính sách phân quyền của endpoint.',
   'Review and enforce the intended authorization policy.':
@@ -122,14 +309,16 @@ const reportTranslations = {
   'This guidance is generic because no specific remediation template matches this test case.':
     'Hướng dẫn này mang tính tổng quát vì chưa có mẫu khắc phục cụ thể cho trường hợp kiểm tra này.',
   'Offline, rule-based guidance. Suggested priority is triage assistance, not a severity assessment; validate recommendations against the application.':
-    'Hướng dẫn ngoại tuyến dựa trên luật. Mức ưu tiên chỉ hỗ trợ phân loại, không phải đánh giá mức độ nghiêm trọng; hãy đối chiếu khuyến nghị với ứng dụng.',
+    'Đây là gợi ý ngoại tuyến dựa trên luật. Mức ưu tiên chỉ để sắp xếp việc xử lý, không phải đánh giá độ nghiêm trọng. Hãy đối chiếu với ứng dụng trước khi áp dụng.',
   'Offline, rule-based guidance; validate before applying.':
-    'Hướng dẫn ngoại tuyến dựa trên luật; hãy kiểm tra trước khi áp dụng.',
+    'Đây là gợi ý ngoại tuyến dựa trên luật; hãy kiểm tra trước khi áp dụng.',
 }
 
 const priorityTranslations = {
+  critical: 'nghiêm trọng',
   high: 'cao',
   medium: 'trung bình',
+  low: 'thấp',
   review: 'cần rà soát',
 }
 

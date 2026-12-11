@@ -130,8 +130,8 @@ test('API Map component renders the 24-result inventory after scan completion', 
     assert.equal((html.match(/>GET</g) ?? []).length, 12)
     assert.equal((html.match(/>POST</g) ?? []).length, 12)
     assert.match(html, /\/api\/resource-23/)
-    assert.match(html, /Verification: discovered/)
-    assert.match(html, /Security: skipped/)
+    assert.match(html, /Xác minh: discovered/)
+    assert.match(html, /Bảo mật: skipped/)
   } finally {
     await server.close()
   }
@@ -237,7 +237,7 @@ test('Introduction navigation selects and opens the documentation page', async (
     const containsIntroductionLabel = (element) => {
       if (!element || typeof element !== 'object') return false
       if (Array.isArray(element)) return element.some(containsIntroductionLabel)
-      return element.props?.primary === 'Introduction' ||
+      return element.props?.primary === 'Hướng dẫn' ||
         containsIntroductionLabel(element.props?.children)
     }
     const findIntroductionButton = (element) => {
@@ -261,18 +261,100 @@ test('Introduction navigation selects and opens the documentation page', async (
       onNavigate: () => {},
     }))
     assert.match(selectedNavigation, /Mui-selected/)
-    assert.match(selectedNavigation, /Introduction/)
+    assert.match(selectedNavigation, /Hướng dẫn/)
 
     const { default: IntroductionPage } = await server.ssrLoadModule('/src/IntroductionPage.jsx')
     const html = renderToStaticMarkup(createElement(IntroductionPage))
-    assert.match(html, /Broken Authentication \/ JWT/)
+    assert.match(html, /Xác thực bị lỗi \/ JWT/)
     assert.match(html, /BOLA/)
-    assert.match(html, /Rate Limiting/)
+    assert.match(html, /Giới hạn tốc độ/)
     assert.match(html, /Gateway Bypass/)
-    assert.match(html, /How to Read Results/)
+    assert.match(html, /Cách đọc kết quả/)
     assert.match(html, /OWASP API Security Top 10 2023/)
     assert.match(html, /Severity/)
     assert.match(html, /Confidence/)
+  } finally {
+    await server.close()
+  }
+})
+
+test('Gateway Bypass finding uses its own scope instead of an unrelated endpoint assessment', async () => {
+  const server = await createServer({
+    configFile: fileURLToPath(new URL('../vite.config.js', import.meta.url)),
+    server: { middlewareMode: true },
+    appType: 'custom',
+    logLevel: 'silent',
+  })
+
+  try {
+    const { FindingDetail } = await server.ssrLoadModule('/src/App.jsx')
+    const html = renderToStaticMarkup(createElement(FindingDetail, {
+      findings: [{
+        name: 'Direct service access bypasses Gateway control',
+        method: 'GET',
+        endpoint: '/api/orders/debug/forwarded',
+        status: 'confirmed',
+        test_case: 'gateway_bypass',
+        reason: 'The Gateway denied the anonymous request while the direct service returned non-empty structured data.',
+        request_condition: 'Anonymous GET with identical headers through the Gateway and directly to the discovered local service.',
+        recommendation: 'Restrict direct access to backend services and enforce the intended authentication and authorization policy at the service.',
+      }],
+      endpointAssessments: [{
+        method: 'GET',
+        path: '/api/orders/debug/forwarded',
+        assessment: 'Untested / skipped',
+        reason: 'Discovery did not identify a protected-resource candidate or a 401/403 response.',
+      }],
+      target: 'localhost:3000',
+      onClose: () => {},
+    }))
+
+    assert.match(html, /Kết quả kiểm tra: Đã xác nhận/)
+    assert.match(html, /Cổng trung gian từ chối request không đăng nhập/)
+    assert.match(html, /Loại kiểm tra: Kiểm tra truy cập qua cổng trung gian/)
+    assert.doesNotMatch(html, /Untested \/ skipped/)
+  } finally {
+    await server.close()
+  }
+})
+
+test('Rate-limit finding uses its own scope and localizes the evidence', async () => {
+  const server = await createServer({
+    configFile: fileURLToPath(new URL('../vite.config.js', import.meta.url)),
+    server: { middlewareMode: true },
+    appType: 'custom',
+    logLevel: 'silent',
+  })
+
+  try {
+    const { FindingDetail } = await server.ssrLoadModule('/src/App.jsx')
+    const html = renderToStaticMarkup(createElement(FindingDetail, {
+      findings: [{
+        name: 'No rate limit detected in tested burst',
+        method: 'GET',
+        endpoint: '/api/orders',
+        status: 'potential',
+        test_case: 'controlled_burst',
+        reason: 'No HTTP 429 or Retry-After response was observed across the complete baseline and burst in the tested scope; this does not prove that no rate limit exists outside this test window.',
+        request_condition: 'controlled baseline and burst',
+        unverified: true,
+        recommendation: 'Implement and verify a server-side rate-limit policy appropriate for the endpoint and caller identity; the tested request window is limited and cannot establish the absence of limits at other thresholds.',
+      }],
+      endpointAssessments: [{
+        method: 'GET',
+        path: '/api/orders',
+        assessment: 'Untested / skipped',
+        reason: 'Automatic selection is limited to 1 endpoint groups per scan; higher-priority candidates were selected first.',
+      }],
+      target: 'localhost:3000',
+      onClose: () => {},
+    }))
+
+    assert.match(html, /Kết quả kiểm tra: Cần kiểm tra lại/)
+    assert.match(html, /không thấy HTTP 429 hoặc phản hồi Retry-After/)
+    assert.match(html, /Lưu ý: Kết quả này chưa được xác nhận/)
+    assert.match(html, /Loại kiểm tra: Kiểm tra giới hạn số yêu cầu/)
+    assert.doesNotMatch(html, /Untested \/ skipped/)
   } finally {
     await server.close()
   }

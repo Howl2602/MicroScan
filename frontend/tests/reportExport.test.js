@@ -12,11 +12,18 @@ test('exports all report sections and keeps the original report unchanged', () =
     scanCount: 1,
     summary: {
       scan_mode: 'full',
+      overall_conclusion: {
+        code: 'potential_vulnerabilities_found',
+        label: 'Potential Vulnerabilities Found',
+      },
+      confirmed_findings: 0,
+      potential_findings: 1,
+      discovered_endpoints: 4,
+      tested_endpoints: 3,
       scope: 'Authorized endpoints',
       rate_limit_request_count: 11,
       rate_limit_request_budget: 100,
       rate_limit_request_budget_remaining: 89,
-      overall_conclusion: { label: 'Cần xem xét' },
       coverage_limitations: [
         'Some discovered endpoints were not actually tested.',
         'One or more test cases were skipped.',
@@ -91,27 +98,35 @@ test('exports all report sections and keeps the original report unchanged', () =
   const html = createReportHtml(report)
 
   assert.match(html, /charset="utf-8"/)
-  assert.match(html, /Cần xem xét/)
+  assert.match(html, /Kết luận chung/)
+  assert.match(html, /<th>Dữ liệu<\/th>/)
+  assert.match(html, /Có 1 kết quả cần xem lại\. Chưa thể khẳng định đây là lỗ hổng\./)
+  assert.match(html, /Địa chỉ đã kiểm tra:<\/strong> 3 \/ 4 địa chỉ tìm thấy/)
+  assert.match(html, /Các kết quả cần xem lại/)
+  assert.match(html, /Xem chi tiết kỹ thuật và bằng chứng/)
+  assert.doesNotMatch(html, /<details class="technical-details" open/)
+  assert.match(html, /Cần kiểm tra lại/)
   assert.match(html, /Dữ liệu minh chứng/)
-  assert.match(html, /Khuyến nghị khắc phục/)
+  assert.match(html, /Gợi ý khắc phục/)
   assert.match(html, /Enforce object-level authorization\./)
   assert.match(html, /Verify another user cannot access this object\./)
   assert.match(html, /Ngoài phạm vi kiểm thử/)
-  assert.match(html, /Rate Limit Testing/)
+  assert.match(html, /Kiểm tra giới hạn số lượng yêu cầu/)
   assert.match(html, /Potential gap in tested burst/)
   assert.match(html, /x-ratelimit-limit/)
-  assert.match(html, /Requests used: 11/)
+  assert.match(html, /Số yêu cầu đã dùng: 11/)
   assert.match(html, /Bằng chứng đầy đủ/)
-  assert.match(html, /Active BOLA tests/)
-  assert.match(html, /Gateway Bypass/)
+  assert.match(html, /Kiểm tra quyền truy cập đối tượng chủ động/)
+  assert.match(html, /Kiểm tra khả năng truy cập bỏ qua cổng trung gian/)
   assert.match(html, /http:\/\/localhost:8085/)
   assert.match(html, /http:\/\/localhost:8081/)
-  assert.match(html, /Gateway and direct-service comparisons/)
+  assert.match(html, /So sánh truy cập qua cổng trung gian và truy cập trực tiếp/)
   assert.match(html, /\/api\/orders\/1/)
   assert.match(html, /Gateway denied; direct service returned structured data\./)
   assert.match(html, /repeated_route_prefix/)
   assert.match(html, /status_changed/)
   assert.match(html, /Authorized endpoints/)
+  assert.doesNotMatch(html, /Report data|<th>Field<\/th>|No summary data was reported|No offline remediation guidance was reported/)
   assert.doesNotMatch(html, /coverage_limitations|Some discovered endpoints were not actually tested|One or more test cases were skipped|Some JWT test cases are not implemented|Gateway Bypass did not complete with comparable service evidence/)
   assert.deepEqual(report, original)
 })

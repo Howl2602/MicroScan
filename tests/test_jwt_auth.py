@@ -2802,6 +2802,7 @@ class PentestReportTests(unittest.TestCase):
             report["summary"]["overall_conclusion"]["code"],
             "vulnerabilities_confirmed",
         )
+        self.assertTrue(report["summary"]["coverage_complete"])
         self.assertEqual(report["summary"]["confirmed_findings"], 1)
         self.assertEqual(report["findings"][0]["status"], "confirmed")
         self.assertIn("evidence", report["findings"][0])
@@ -2817,6 +2818,7 @@ class PentestReportTests(unittest.TestCase):
             ]
         )
 
+        self.assertTrue(report["summary"]["coverage_complete"])
         remediation = report["findings"][0]["remediation"]
         self.assertIn("Offline, rule-based", remediation["note"])
         self.assertTrue(

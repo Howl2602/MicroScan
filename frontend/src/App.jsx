@@ -43,6 +43,12 @@ const apiBaseUrl = '/api'
 const defaultWordlistFile = 'httparchive_apiroutes_2026_02_27.txt'
 const legacyDefaultWordlistFile = 'api_wordlist.txt'
 
+function localizeErrorText(value) {
+  const localized = localizeReportText(value)
+  if (typeof localized !== 'string' || localized !== value) return localized
+  return /[A-Za-z]/.test(value) ? 'Không thể hoàn tất thao tác. Hãy kiểm tra lại.' : value
+}
+
 function getStoredNumber(key, fallback, min, max) {
   if (typeof window === 'undefined') return fallback
   const value = Number(window.localStorage.getItem(key))
@@ -79,12 +85,12 @@ export function SidebarNavigation({ activePage, onNavigate }) {
   return (
     <List sx={{ px: 1 }}>
       {[
-        ['Dashboard', 'Dashboard'],
-        ['Scan', 'Scan'],
-        ['API Map', 'API Map'],
-        ['Reports', 'Reports'],
-        ['Settings', 'Settings'],
-        ['Introduction', 'Introduction'],
+        ['Dashboard', 'Tổng quan'],
+        ['Scan', 'Khám phá'],
+        ['API Map', 'Sơ đồ API'],
+        ['Reports', 'Báo cáo'],
+        ['Settings', 'Cài đặt'],
+        ['Introduction', 'Hướng dẫn'],
       ].map(([page, label]) => (
         <ListItem key={page} disablePadding>
           <ListItemButton
@@ -130,8 +136,7 @@ class ApiMapErrorBoundary extends Component {
     if (this.state.hasError) {
       return (
         <Alert severity="error">
-          The API Map could not render this discovery data. The scan results are still
-          available in Reports; check the browser console for component details.
+          Không thể hiển thị sơ đồ API từ dữ liệu tìm thấy. Kết quả quét vẫn có ở mục Báo cáo.
         </Alert>
       )
     }
@@ -214,7 +219,7 @@ export function ApiTreeNode({ node, depth = 0 }) {
       {Object.entries(node).map(([name, item]) => (
         <Box key={name} sx={{ ml: depth * 2, mt: 1 }}>
           <Typography sx={{ color: '#38BDF8', fontWeight: 600 }}>
-            {name === 'Unresolved origin' || /^https?:\/\//i.test(name)
+            {name === 'Tên máy chủ chưa xác định' || /^https?:\/\//i.test(name)
               ? `🌐 ${name}`
               : `📁 /${name}`}
           </Typography>
@@ -268,7 +273,7 @@ export function ApiTreeNode({ node, depth = 0 }) {
                 ))}
                 {typeof endpoint.verification_status === 'string' && endpoint.verification_status && (
                   <Chip
-                    label={`Verification: ${endpoint.verification_status}`}
+                    label={`Xác minh: ${endpoint.verification_status}`}
                     size="small"
                     variant="outlined"
                   />
@@ -276,12 +281,12 @@ export function ApiTreeNode({ node, depth = 0 }) {
                 {typeof endpoint.original_url === 'string' &&
                   endpoint.original_url !== endpoint.verification_url && (
                     <Typography color="text.secondary" variant="caption">
-                      Discovered URL: {endpoint.original_url}
+                      URL đã tìm thấy: {endpoint.original_url}
                     </Typography>
                   )}
                 {typeof endpoint.security_status === 'string' && endpoint.security_status && (
                   <Chip
-                    label={`Security: ${endpoint.security_status}`}
+                    label={`Bảo mật: ${endpoint.security_status}`}
                     size="small"
                     variant="outlined"
                   />
@@ -297,18 +302,18 @@ export function ApiTreeNode({ node, depth = 0 }) {
                   <Chip label={endpoint.classification} size="small" variant="outlined" />
                 )}
                 {endpoint.resolution_status === 'unresolved' && (
-                  <Chip label="Origin unresolved" size="small" variant="outlined" />
+                  <Chip label="Chưa xác định tên máy chủ" size="small" variant="outlined" />
                 )}
                 {typeof endpoint.resolved_url === 'string' &&
                   endpoint.resolved_url !== endpoint.original_url && (
                   <Typography color="text.secondary" variant="caption">
-                    Resolved API URL: {endpoint.resolved_url}
+                    URL API đã xác định: {endpoint.resolved_url}
                   </Typography>
                 )}
                 {evidence.length > 0 && (
                   <Box component="details" sx={{ flexBasis: '100%', ml: 3 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
-                      Discovery evidence ({evidence.length})
+                      Bằng chứng tìm thấy ({evidence.length})
                     </Box>
                     {evidence.map((item, evidenceIndex) => (
                       <Box key={`${item?.source_url ?? 'source'}-${evidenceIndex}`} sx={{ mt: 1 }}>
@@ -348,11 +353,13 @@ function DiscoveryProgress({ stages, loading }) {
     <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 2 }} aria-live="polite">
       {stages.map((stage) => {
         const detailExpanded = expandedStage === stage.stage
+        const stageLabel = localizeReportText(stage.stage)
+        const statusLabel = localizeReportText(stage.status)
 
         return (
           <Box key={stage.stage}>
             <Chip
-              label={`${stage.stage}: ${stage.status}`}
+              label={`${stageLabel}: ${statusLabel}`}
               size="small"
               color={
                 stage.status === 'error' || stage.status === 'failed'
@@ -368,7 +375,7 @@ function DiscoveryProgress({ stages, loading }) {
                 ? () => setExpandedStage(detailExpanded ? null : stage.stage)
                 : undefined}
               aria-expanded={stage.detail ? detailExpanded : undefined}
-              title={stage.detail ? 'Click to view stage details' : undefined}
+              title={stage.detail ? 'Bấm để xem chi tiết bước này' : undefined}
             />
             {stage.detail && (
               <Collapse in={detailExpanded} timeout="auto" unmountOnExit>
@@ -397,7 +404,7 @@ function DiscoveryResultsTable({ results }) {
           <TableRow>
             <TableCell>Đường dẫn / URL</TableCell>
             <TableCell>Phương thức</TableCell>
-            <TableCell>Origin</TableCell>
+            <TableCell>Tên miền</TableCell>
             <TableCell>Trạng thái</TableCell>
             <TableCell>Nguồn</TableCell>
             <TableCell>Xác minh</TableCell>
@@ -406,18 +413,18 @@ function DiscoveryResultsTable({ results }) {
         </TableHead>
         <TableBody>
           {results.length === 0 ? (
-            <TableRow><TableCell colSpan={7} align="center">No discovery records for this scan.</TableCell></TableRow>
+            <TableRow><TableCell colSpan={7} align="center">Lượt quét này chưa tìm thấy địa chỉ nào.</TableCell></TableRow>
           ) : results.map((item, index) => (
             <TableRow key={`${item.method}-${item.url}-${index}`}>
               <TableCell sx={{ maxWidth: 360, overflowWrap: 'anywhere' }}>
                 {item.discovered_path ?? item.url ?? item.template ?? '-'}
                 {item.resolved_url && item.resolved_url !== item.url && (
                   <Typography display="block" variant="caption" color="text.secondary">
-                    Resolved: {item.resolved_url}
+                    Địa chỉ đầy đủ: {item.resolved_url}
                   </Typography>
                 )}
               </TableCell>
-              <TableCell>{item.method ?? 'UNKNOWN'}</TableCell>
+              <TableCell>{item.method ?? 'Không rõ'}</TableCell>
               <TableCell sx={{ maxWidth: 220, overflowWrap: 'anywhere' }}>
                 {(() => {
                   try {
@@ -425,21 +432,21 @@ function DiscoveryResultsTable({ results }) {
                       ? new URL(item.resolved_url).origin
                       : item.url
                         ? new URL(item.url).origin
-                        : 'Unresolved'
+                        : 'Chưa xác định'
                   } catch {
-                    return 'Unresolved'
+                    return 'Chưa xác định'
                   }
                 })()}
               </TableCell>
               <TableCell>{item.status_code ?? '-'}</TableCell>
               <TableCell>{(Array.isArray(item.sources) ? item.sources : [])
                 .filter((source) => typeof source === 'string')
-                .map((source) => <Chip key={source} label={source} size="small" sx={{ mr: 0.5, mb: 0.5 }} />)}</TableCell>
+                .map((source) => <Chip key={source} label={localizeReportText(source)} size="small" sx={{ mr: 0.5, mb: 0.5 }} />)}</TableCell>
               <TableCell>
-                {item.verification_status ?? 'discovered'}
+                {localizeReportText(item.verification_status ?? 'discovered')}
                 {item.verification_reason && (
                   <Typography display="block" variant="caption" color="text.secondary">
-                    {item.verification_reason}
+                    {localizeReportText(item.verification_reason)}
                   </Typography>
                 )}
               </TableCell>
@@ -448,7 +455,7 @@ function DiscoveryResultsTable({ results }) {
                   (Array.isArray(item.discovery_observations) ? item.discovery_observations.length : 0) > 0) ? (
                   <Box component="details">
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
-                      View evidence ({(Array.isArray(item.evidence) ? item.evidence.length : 0) + (Array.isArray(item.discovery_observations) ? item.discovery_observations.length : 0)})
+                      Xem bằng chứng ({(Array.isArray(item.evidence) ? item.evidence.length : 0) + (Array.isArray(item.discovery_observations) ? item.discovery_observations.length : 0)})
                     </Box>
                     {(Array.isArray(item.discovery_observations) ? item.discovery_observations : []).map((observation, observationIndex) => (
                       observation && typeof observation === 'object' ? (
@@ -458,7 +465,7 @@ function DiscoveryResultsTable({ results }) {
                         variant="caption"
                         color="text.secondary"
                       >
-                        {observation.method ?? 'UNKNOWN'} {observation.url ?? 'URL unavailable'}
+                        {observation.method ?? 'Không rõ'} {observation.url ?? 'Không có URL'}
                         {observation.status_code != null ? ` · HTTP ${observation.status_code}` : ''}
                         {observation.allow ? ` · Allow: ${observation.allow}` : ''}
                         {observation.source ? ` · ${observation.source}` : ''}
@@ -503,8 +510,8 @@ function DiscoveryCategoryFilter({ id, value, onChange }) {
         onChange={(event) => onChange(event.target.value)}
       >
         <MenuItem value="all">Tất cả</MenuItem>
-        <MenuItem value="actionable">Actionable</MenuItem>
-        <MenuItem value="not_found">Not Found</MenuItem>
+        <MenuItem value="actionable">Có thể kiểm tra</MenuItem>
+        <MenuItem value="not_found">Không tìm thấy</MenuItem>
         <MenuItem value="blocked">Bị chặn</MenuItem>
         <MenuItem value="inconclusive">Chưa kết luận</MenuItem>
       </Select>
@@ -516,7 +523,7 @@ function EndpointAssessments({ assessments, findings = [] }) {
   if (assessments.length === 0) {
     return (
       <Typography color="text.secondary" sx={{ mt: 2 }}>
-        No endpoint assessments are available for this scan.
+        Lượt quét này chưa có kết quả kiểm tra địa chỉ.
       </Typography>
     )
   }
@@ -528,32 +535,32 @@ function EndpointAssessments({ assessments, findings = [] }) {
       sx={{ mt: 1.5, border: '1px solid #334155', borderRadius: 1, px: 1.5, py: 1 }}
     >
       <Box component="summary" sx={{ cursor: 'pointer', fontWeight: 600 }}>
-        {endpoint.method ?? 'UNKNOWN'} {endpoint.path} · {endpoint.assessment}
+        {endpoint.method ?? 'Không rõ'} {endpoint.path} · {localizeReportText(endpoint.assessment)}
       </Box>
       <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
-        Assessment: {endpoint.assessment}
+        Kết quả: {localizeReportText(endpoint.assessment)}
       </Typography>
       <Typography color="text.secondary" variant="body2">
-        Reason: {endpoint.reason}
+        Lý do: {localizeReportText(endpoint.reason)}
       </Typography>
       {endpoint.rate_limit_selection_mode && (
         <Typography color="text.secondary" variant="caption" display="block">
-          Rate-limit selection:{' '}
-          {endpoint.rate_limit_selected ? 'selected' : 'not selected'} (
-          {endpoint.rate_limit_selection_mode}) · {endpoint.rate_limit_selection_reason}
+          Chọn kiểm tra giới hạn số yêu cầu:{' '}
+          {endpoint.rate_limit_selected ? 'đã chọn' : 'chưa chọn'} (
+          {localizeReportText(endpoint.rate_limit_selection_mode)}) · {localizeReportText(endpoint.rate_limit_selection_reason)}
         </Typography>
       )}
       {endpoint.rate_limit_assessment && (
         <Box sx={{ mt: 1, p: 1, border: '1px solid #334155', borderRadius: 1 }}>
           <Typography variant="body2" sx={{ fontWeight: 600 }}>
-            Rate-limit test: {endpoint.rate_limit_assessment.status}
+            Kiểm tra giới hạn số yêu cầu: {localizeReportText(endpoint.rate_limit_assessment.status)}
           </Typography>
           <Typography color="text.secondary" variant="body2">
-            {endpoint.rate_limit_assessment.reason}
+            {localizeReportText(endpoint.rate_limit_assessment.reason)}
           </Typography>
           <Typography color="text.secondary" variant="caption" display="block">
-            Requests: {endpoint.rate_limit_assessment.request_count} · HTTP statuses:{' '}
-            {(endpoint.rate_limit_assessment.status_codes ?? []).join(', ') || 'none'}
+            Số yêu cầu: {endpoint.rate_limit_assessment.request_count} · Mã HTTP:{' '}
+            {(endpoint.rate_limit_assessment.status_codes ?? []).join(', ') || 'không có'}
             {endpoint.rate_limit_assessment.retry_after?.length
               ? ` · Retry-After: ${endpoint.rate_limit_assessment.retry_after.join(', ')}`
               : ''}
@@ -562,15 +569,15 @@ function EndpointAssessments({ assessments, findings = [] }) {
       )}
       {endpoint.test_cases.length === 0 ? (
         <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
-          No test cases recorded.
+          Chưa ghi nhận trường hợp kiểm tra nào.
         </Typography>
       ) : (
         <Table size="small" sx={{ mt: 1 }}>
           <TableHead>
             <TableRow>
-              <TableCell>Case</TableCell>
-              <TableCell>HTTP status</TableCell>
-              <TableCell>Result</TableCell>
+              <TableCell>Phép thử</TableCell>
+              <TableCell>Mã HTTP</TableCell>
+              <TableCell>Kết quả</TableCell>
               <TableCell>Bằng chứng</TableCell>
             </TableRow>
           </TableHead>
@@ -578,27 +585,27 @@ function EndpointAssessments({ assessments, findings = [] }) {
             {endpoint.test_cases.map((testCase, caseIndex) => (
               <TableRow key={`${testCase.test_case}-${caseIndex}`}>
                 <TableCell>
-                  {testCase.test_case}
+                  {localizeReportText(testCase.test_case)}
                   <Typography color="text.secondary" variant="caption" display="block">
-                    {testCase.request_condition}
+                    {localizeReportText(testCase.request_condition)}
                   </Typography>
                 </TableCell>
                 <TableCell>{testCase.evidence?.status_code ?? '-'}</TableCell>
                 <TableCell>
                   {testCase.status === 'not_vulnerable_in_test' ||
                   testCase.status === 'not_detected_in_this_test'
-                    ? 'Not detected in this test'
+                    ? 'Chưa phát hiện trong lần kiểm tra này'
                     : testCase.status === 'potential'
-                      ? 'Potential'
+                      ? 'Cần kiểm tra lại'
                       : testCase.status === 'confirmed'
-                        ? 'Confirmed'
+                        ? 'Đã xác nhận'
                         : testCase.status === 'skipped' &&
                             testCase.implementation_status === 'not_implemented'
-                          ? 'Not implemented'
-                          : testCase.status}
+                          ? 'Chưa được triển khai'
+                          : localizeReportText(testCase.status)}
                   {testCase.reason && (
                     <Typography color="text.secondary" variant="caption" display="block">
-                      {testCase.reason}
+                      {localizeReportText(testCase.reason)}
                     </Typography>
                   )}
                 </TableCell>
@@ -609,11 +616,11 @@ function EndpointAssessments({ assessments, findings = [] }) {
                       finding.endpoint === endpoint.path &&
                       finding.test_case === testCase.test_case,
                   ) ? (
-                    'Evidence is shown in the selected finding details.'
+                    'Bằng chứng đã có trong phần chi tiết của kết quả được chọn.'
                   ) : testCase.evidence ? (
                     <Box component="details">
                       <Box component="summary" sx={{ cursor: 'pointer' }}>
-                        View evidence
+                        Xem bằng chứng
                       </Box>
                       <Box
                         component="pre"
@@ -650,25 +657,25 @@ function RateLimitResults({ assessments, summary }) {
   return (
     <Box sx={{ mt: 3 }}>
       <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-        Rate Limit Testing
+        Kiểm tra giới hạn số yêu cầu
       </Typography>
       <Typography color="text.secondary" variant="body2" sx={{ mt: 0.5 }}>
-        {summary?.rate_limit_request_count ?? 0} of{' '}
-        {summary?.rate_limit_request_budget ?? 100} requests used (
-        {summary?.rate_limit_request_budget_remaining ?? 0} remaining).
+        Đã dùng {summary?.rate_limit_request_count ?? 0} /{' '}
+        {summary?.rate_limit_request_budget ?? 100} yêu cầu (
+        còn {summary?.rate_limit_request_budget_remaining ?? 0}).
       </Typography>
       {items.length === 0 ? (
         <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
-          No eligible discovered GET endpoints were tested for rate limiting.
+          Không có địa chỉ GET phù hợp được kiểm tra giới hạn số yêu cầu.
         </Typography>
       ) : (
         <Table size="small" sx={{ mt: 1 }}>
           <TableHead>
             <TableRow>
-              <TableCell>Endpoint</TableCell>
+              <TableCell>Địa chỉ</TableCell>
               <TableCell>Đánh giá</TableCell>
-              <TableCell>Request / mã HTTP</TableCell>
-              <TableCell>Header giới hạn tốc độ</TableCell>
+              <TableCell>Yêu cầu / mã HTTP</TableCell>
+              <TableCell>Tiêu đề giới hạn số yêu cầu</TableCell>
               <TableCell>Lý do</TableCell>
             </TableRow>
           </TableHead>
@@ -677,17 +684,17 @@ function RateLimitResults({ assessments, summary }) {
               <TableRow key={`${item.method}-${item.path}-${index}`}>
                 <TableCell>{item.method ?? 'GET'} {item.path}</TableCell>
                 <TableCell>
-                  {item.assessment ?? item.status ?? 'inconclusive'}
+                  {localizeReportText(item.assessment ?? item.status ?? 'inconclusive')}
                   <Typography display="block" variant="caption" color="text.secondary">
-                    {item.authentication_context ?? 'unauthenticated'}
+                    {localizeReportText(item.authentication_context ?? 'unauthenticated')}
                   </Typography>
                 </TableCell>
                 <TableCell>
                   <Typography variant="body2">
-                    {item.request_count ?? 0} request(s)
+                    {item.request_count ?? 0} yêu cầu
                   </Typography>
                   <Typography display="block" variant="caption" color="text.secondary">
-                    HTTP status: {(item.status_codes ?? []).join(', ') || 'No response'}
+                    Mã HTTP: {(item.status_codes ?? []).join(', ') || 'Không có phản hồi'}
                   </Typography>
                   {item.retry_after?.length > 0 && (
                     <Typography display="block" variant="caption" color="text.secondary">
@@ -698,9 +705,9 @@ function RateLimitResults({ assessments, summary }) {
                 <TableCell>
                   {Object.keys(item.rate_limit_headers ?? {}).length > 0
                     ? JSON.stringify(item.rate_limit_headers)
-                    : 'None observed'}
+                    : 'Chưa ghi nhận'}
                 </TableCell>
-                <TableCell>{item.reason ?? 'No reason reported.'}</TableCell>
+                <TableCell>{localizeReportText(item.reason ?? 'No reason reported.')}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -714,18 +721,18 @@ function BolaCorrelationResults({ assessments, baselines, activeTests, summary }
   return (
     <Box sx={{ mt: 3 }}>
       <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-        Passive BOLA correlation
+        Đối chiếu BOLA thụ động
       </Typography>
       <Typography color="text.secondary" variant="body2" sx={{ mb: 1 }}>
-        Uses only sanitized response evidence already captured by existing scan checks; this analysis sends no additional requests and does not confirm authorization policy.
+        Chỉ dùng bằng chứng phản hồi đã được ẩn thông tin nhạy cảm từ lượt quét. Bước này không gửi thêm yêu cầu và không xác nhận chính sách phân quyền.
       </Typography>
       <Typography variant="body2">
-        Collection baselines: {baselines.length} · Resource correlations: {assessments.length} · Potential out-of-baseline observations: {assessments.filter((item) => item.assessment === 'potential').length}
+        Bộ dữ liệu đối chiếu: {baselines.length} · Tài nguyên được so sánh: {assessments.length} · Kết quả cần kiểm tra lại: {assessments.filter((item) => item.assessment === 'potential').length}
       </Typography>
       {summary?.jwt_selection_budgets?.map((budget, index) => (
         <Typography key={`jwt-budget-${index}`} color="text.secondary" variant="body2">
-          JWT selection budget ({budget.mode ?? 'unknown'}): {budget.used ?? '-'} of {budget.configured ?? 'not applicable'} group(s) used
-          {budget.remaining != null ? ` · ${budget.remaining} remaining` : ''}
+          Hạn mức chọn JWT ({localizeReportText(budget.mode ?? 'unknown')}): đã dùng {budget.used ?? '-'} / {budget.configured ?? 'không áp dụng'} nhóm
+          {budget.remaining != null ? ` · còn ${budget.remaining}` : ''}
         </Typography>
       ))}
       {baselines.map((baseline, index) => (
@@ -734,17 +741,17 @@ function BolaCorrelationResults({ assessments, baselines, activeTests, summary }
           sx={{ mt: 1, pl: 1.5, borderLeft: '2px solid #475569' }}
         >
           <Typography variant="body2">
-            Baseline {baseline.method ?? 'UNKNOWN'} {baseline.collection_endpoint}: {baseline.baseline_status}
-            {baseline.identifiers?.length ? ` · ${baseline.identifiers.length} identifier(s)` : ''}
+            Dữ liệu đối chiếu {baseline.method ?? 'Không rõ'} {baseline.collection_endpoint}: {localizeReportText(baseline.baseline_status)}
+            {baseline.identifiers?.length ? ` · ${baseline.identifiers.length} mã định danh` : ''}
           </Typography>
           {baseline.response_diagnostic && (
             <Typography color="text.secondary" variant="caption" display="block">
-              JWT check: {baseline.response_diagnostic.request_outcome ?? 'unknown'}
-              {' '}· Authentication available: {baseline.response_diagnostic.authentication_available == null
-                ? 'unknown'
+              Kiểm tra JWT: {localizeReportText(baseline.response_diagnostic.request_outcome ?? 'unknown')}
+              {' '}· Xác thực: {baseline.response_diagnostic.authentication_available == null
+                ? 'chưa rõ'
                 : baseline.response_diagnostic.authentication_available
-                  ? 'yes'
-                  : 'no'}
+                  ? 'có'
+                  : 'không'}
               {baseline.response_diagnostic.http_status != null
                 ? ` · HTTP ${baseline.response_diagnostic.http_status}`
                 : ''}
@@ -752,12 +759,12 @@ function BolaCorrelationResults({ assessments, baselines, activeTests, summary }
                 ? ` · ${baseline.response_diagnostic.content_type}`
                 : ''}
               {baseline.response_diagnostic.skip_reason
-                ? ` · ${baseline.response_diagnostic.skip_reason}`
+                ? ` · ${localizeReportText(baseline.response_diagnostic.skip_reason)}`
                 : ''}
             </Typography>
           )}
           <Typography color="text.secondary" variant="caption">
-            {baseline.evidence_summary}
+            {localizeReportText(baseline.evidence_summary)}
           </Typography>
         </Box>
       ))}
@@ -768,24 +775,24 @@ function BolaCorrelationResults({ assessments, baselines, activeTests, summary }
         >
           <Typography variant="body2">
             {assessment.method ?? 'UNKNOWN'} {assessment.resource_endpoint}: {assessment.assessment === 'not_tested'
-              ? 'Not tested'
+              ? 'Chưa kiểm tra'
               : assessment.assessment === 'inconclusive'
-                ? 'Inconclusive'
+                ? 'Chưa đủ thông tin'
                 : assessment.assessment === 'potential'
-                  ? 'Potential'
+                  ? 'Cần kiểm tra lại'
                   : assessment.assessment === 'confirmed'
-                    ? 'Confirmed'
-                    : assessment.assessment}
-            {' '}· {assessment.correlation_status}
+                    ? 'Đã xác nhận'
+                    : localizeReportText(assessment.assessment)}
+            {' '}· {localizeReportText(assessment.correlation_status)}
           </Typography>
           {assessment.response_diagnostic && (
             <Typography color="text.secondary" variant="body2" sx={{ mt: 0.5 }}>
-              JWT check: {assessment.response_diagnostic.request_outcome ?? 'unknown'}
-              {' '}· Authentication available: {assessment.response_diagnostic.authentication_available == null
-                ? 'unknown'
+              Kiểm tra JWT: {localizeReportText(assessment.response_diagnostic.request_outcome ?? 'unknown')}
+              {' '}· Xác thực: {assessment.response_diagnostic.authentication_available == null
+                ? 'chưa rõ'
                 : assessment.response_diagnostic.authentication_available
-                  ? 'yes'
-                  : 'no'}
+                  ? 'có'
+                  : 'không'}
               {assessment.response_diagnostic.http_status != null
                 ? ` · HTTP ${assessment.response_diagnostic.http_status}`
                 : ''}
@@ -793,36 +800,36 @@ function BolaCorrelationResults({ assessments, baselines, activeTests, summary }
                 ? ` · ${assessment.response_diagnostic.content_type}`
                 : ''}
               {assessment.response_diagnostic.jwt_selected === false
-                ? ' · Not individually checked'
+                ? ' · Chưa kiểm tra riêng'
                 : ''}
               {assessment.response_diagnostic.skip_reason
-                ? ` · ${assessment.response_diagnostic.skip_reason}`
+                ? ` · ${localizeReportText(assessment.response_diagnostic.skip_reason)}`
                 : ''}
               {assessment.response_diagnostic.selection_reason
-                ? ` - ${assessment.response_diagnostic.selection_reason}`
+                ? ` - ${localizeReportText(assessment.response_diagnostic.selection_reason)}`
                 : ''}
             </Typography>
           )}
           <Typography color="text.secondary" variant="caption">
-            {assessment.evidence_summary}
-            {assessment.baseline_status ? ` Baseline: ${assessment.baseline_status}.` : ''}
+            {localizeReportText(assessment.evidence_summary)}
+            {assessment.baseline_status ? ` Dữ liệu đối chiếu: ${localizeReportText(assessment.baseline_status)}.` : ''}
           </Typography>
         </Box>
       ))}
       {assessments.length === 0 && baselines.length === 0 && (
         <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
-          No resource response evidence was available for passive correlation.
+          Không có bằng chứng phản hồi để đối chiếu thụ động.
         </Typography>
       )}
       <Typography variant="subtitle1" sx={{ mt: 3, fontWeight: 700 }}>
-        Active BOLA checks (opt-in)
+        Kiểm tra BOLA chủ động (cần bật khi quét)
       </Typography>
       <Typography color="text.secondary" variant="body2" sx={{ mb: 1 }}>
-        Sends bounded authenticated GET requests only to discovered detail routes, using identifiers observed in captured responses. Potential results do not establish authorization policy or resource ownership.
+        Chỉ gửi một số lượng giới hạn yêu cầu GET đã xác thực đến các đường dẫn chi tiết được tìm thấy, dùng mã định danh lấy từ phản hồi. Kết quả cần kiểm tra lại chưa đủ để kết luận về quyền truy cập hoặc chủ sở hữu tài nguyên.
       </Typography>
       {summary?.bola_request_budgets?.map((budget, index) => (
         <Typography key={`bola-budget-${index}`} color="text.secondary" variant="body2">
-          BOLA request budget: {budget.used} of {budget.configured} used · {budget.remaining} remaining
+          Hạn mức yêu cầu BOLA: đã dùng {budget.used} / {budget.configured} · còn {budget.remaining}
         </Typography>
       ))}
       {activeTests.map((test, index) => (
@@ -831,23 +838,23 @@ function BolaCorrelationResults({ assessments, baselines, activeTests, summary }
           sx={{ mt: 1, pl: 1.5, borderLeft: '2px solid #475569' }}
         >
           <Typography variant="body2">
-            {test.method ?? 'GET'} {test.path}: {test.assessment ?? test.outcome}
-            {' '}· {test.selected ? 'selected' : 'not selected'}
-            {' '}· {test.sent ? 'sent' : 'not sent'}
-            {' '}· {test.response_received ? 'response received' : 'no response'}
+            {test.method ?? 'GET'} {test.path}: {localizeReportText(test.assessment ?? test.outcome)}
+            {' '}· {test.selected ? 'đã chọn' : 'chưa chọn'}
+            {' '}· {test.sent ? 'đã gửi' : 'chưa gửi'}
+            {' '}· {test.response_received ? 'đã nhận phản hồi' : 'không có phản hồi'}
             {test.http_status != null ? ` · HTTP ${test.http_status}` : ''}
             {test.content_type ? ` · ${test.content_type}` : ''}
           </Typography>
           <Typography color="text.secondary" variant="caption">
-            {test.reason ?? test.outcome}
-            {test.baseline_status ? ` Baseline: ${test.baseline_status}.` : ''}
-            {test.baseline_limitation ? ` ${test.baseline_limitation}` : ''}
+            {localizeReportText(test.reason ?? test.outcome)}
+            {test.baseline_status ? ` Dữ liệu đối chiếu: ${localizeReportText(test.baseline_status)}.` : ''}
+            {test.baseline_limitation ? ` ${localizeReportText(test.baseline_limitation)}` : ''}
           </Typography>
         </Box>
       ))}
       {activeTests.length === 0 && (
         <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
-          No active BOLA requests were recorded. Active checks require an opted-in scan, an authenticated collection response, observed identifiers, and a discovered detail route.
+          Không ghi nhận yêu cầu kiểm tra BOLA chủ động nào. Cần bật bước kiểm tra này, đồng thời phải có phản hồi đã xác thực, mã định danh và đường dẫn chi tiết được tìm thấy.
         </Typography>
       )}
     </Box>
@@ -860,31 +867,31 @@ function GatewayBypassResults({ report }) {
   return (
     <Box sx={{ mt: 2 }}>
       <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-        Gateway Bypass
+        Kiểm tra truy cập qua cổng trung gian
       </Typography>
       {report?.reason && (
         <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
-          {report.reason}
+          {localizeReportText(report.reason)}
         </Typography>
       )}
       {report?.gateway_origins?.length > 0 && (
         <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
-          Input and Discovery origins treated as Gateway origins:{' '}
+          Các địa chỉ đầu vào và địa chỉ tìm thấy được xem là cổng trung gian:{' '}
           {report.gateway_origins
-            .map((origin) => `${origin.origin} (port ${origin.port})`)
+            .map((origin) => `${origin.origin} (cổng ${origin.port})`)
             .join(', ')}
         </Typography>
       )}
       {report?.port_range && (
         <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
           Phạm vi cổng {report.port_range.start}-{report.port_range.end}; đã quét{' '}
-          {report.ports_scanned ?? 0} non-Gateway service ports.
+          {report.ports_scanned ?? 0} cổng dịch vụ không phải cổng trung gian.
         </Typography>
       )}
       {report?.excluded_service_origins?.length > 0 && (
         <Box component="details" sx={{ mt: 1 }}>
           <Box component="summary" sx={{ cursor: 'pointer' }}>
-            Excluded service-origin candidates ({report.excluded_service_origins.length})
+            Các địa chỉ dịch vụ bị loại trừ ({report.excluded_service_origins.length})
           </Box>
           <Box component="pre" sx={technicalEvidenceStyle}>
             {JSON.stringify(report.excluded_service_origins, null, 2)}
@@ -893,8 +900,7 @@ function GatewayBypassResults({ report }) {
       )}
       {services.length === 0 ? (
         <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
-          No verified service origins were found from Discovery routes or their
-          shared prefixes.
+          Không tìm thấy địa chỉ dịch vụ nào được xác minh từ các đường dẫn đã khám phá.
         </Typography>
       ) : (
         services.map((service) => (
@@ -904,15 +910,15 @@ function GatewayBypassResults({ report }) {
             sx={{ mt: 1.5, border: '1px solid #334155', borderRadius: 1, px: 1.5, py: 1 }}
           >
             <Box component="summary" sx={{ cursor: 'pointer', fontWeight: 600 }}>
-              {service.origin} · port {service.port} · {service.verification_status}
+              {service.origin} · cổng {service.port} · {localizeReportText(service.verification_status)}
             </Box>
             <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
-              Verified from {service.verification_evidence?.method}{' '}
+              Xác minh bằng {service.verification_evidence?.method}{' '}
               {service.verification_evidence?.path} · HTTP{' '}
               {service.verification_evidence?.status_code ?? '-'} ·{' '}
-              {service.verification_evidence?.content_type ?? 'unknown content type'}
+              {service.verification_evidence?.content_type ?? 'không rõ loại nội dung'}
               {service.verification_evidence?.source === 'repeated_route_prefix'
-                ? ' · shared route prefix'
+                ? ' · tiền tố đường dẫn dùng chung'
                 : ''}
             </Typography>
             {(service.endpoints ?? []).map((endpoint, index) => (
@@ -922,10 +928,10 @@ function GatewayBypassResults({ report }) {
                 sx={{ mt: 1, p: 1, borderTop: '1px solid #334155' }}
               >
                 <Box component="summary" sx={{ cursor: 'pointer' }}>
-                  {endpoint.method} {endpoint.path} · {endpoint.status}
+                  {endpoint.method} {endpoint.path} · {localizeReportText(endpoint.status)}
                 </Box>
                 <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
-                  {endpoint.reason}
+                  {localizeReportText(endpoint.reason)}
                 </Typography>
                 <Box component="pre" sx={technicalEvidenceStyle}>
                   {JSON.stringify({
@@ -941,8 +947,8 @@ function GatewayBypassResults({ report }) {
       )}
       {report?.skipped_endpoints?.length > 0 && (
         <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
-          Skipped discovered endpoints: {report.skipped_endpoints
-            .map((endpoint) => `${endpoint.method} ${endpoint.path}: ${endpoint.reason}`)
+          Địa chỉ bị bỏ qua: {report.skipped_endpoints
+            .map((endpoint) => `${endpoint.method} ${endpoint.path}: ${localizeReportText(endpoint.reason)}`)
             .join(' · ')}
         </Typography>
       )}
@@ -953,15 +959,21 @@ function GatewayBypassResults({ report }) {
 function findingDescription(name = '') {
   const normalized = name.toLowerCase()
   if (normalized.includes('bola') || normalized.includes('object level')) {
-    return 'An object may be accessible without confirming that the requester is authorized to access it.'
+    return 'Có thể truy cập dữ liệu của người khác nếu hệ thống chưa kiểm tra quyền trên từng đối tượng.'
   }
   if (normalized.includes('jwt') || normalized.includes('authentication') || normalized.includes('auth') || normalized.includes('token') || normalized.includes('unauthenticated')) {
-    return 'The endpoint may return protected data without successfully enforcing the expected authentication checks.'
+    return 'Địa chỉ này có thể trả dữ liệu được bảo vệ dù thông tin đăng nhập chưa được kiểm tra đúng cách.'
   }
-  return 'The scan recorded evidence that may indicate a security issue at this endpoint.'
+  if (normalized.includes('rate limit') || normalized.includes('throttl')) {
+    return 'Địa chỉ này có thể chưa giới hạn số yêu cầu trong điều kiện đã kiểm tra.'
+  }
+  if (normalized.includes('gateway')) {
+    return 'Có thể truy cập dịch vụ trực tiếp mà không đi qua cổng trung gian.'
+  }
+  return 'Lượt quét ghi nhận dấu hiệu có thể liên quan đến vấn đề bảo mật tại địa chỉ này.'
 }
 
-function FindingDetail({ findings, endpointAssessments, target, onClose }) {
+export function FindingDetail({ findings, endpointAssessments, target, onClose }) {
   if (findings.length === 0) return null
   const finding = findings[0]
   const endpoint = endpointAssessments.find(
@@ -969,21 +981,23 @@ function FindingDetail({ findings, endpointAssessments, target, onClose }) {
   )
   const statuses = [...new Set(findings.map((item) => item.status))]
   const statusLabel = statuses.length > 1
-    ? 'Confirmed and potential'
+    ? 'Có kết quả đã xác nhận và cần kiểm tra lại'
     : statuses[0] === 'confirmed'
-      ? 'Confirmed'
-      : 'Potential'
+      ? 'Đã xác nhận'
+      : 'Cần kiểm tra lại'
   const identityEvidence = findings
     .map((item) => item.evidence?.identifier_comparison ?? item.evidence?.owner_identity_evidence)
     .filter(Boolean)
+  const isGatewayBypass = findings.some((item) => item.test_case === 'gateway_bypass')
+  const isRateLimit = findings.some((item) => item.test_case === 'controlled_burst')
 
   return (
     <Card id="finding-detail" sx={{ mt: 3, scrollMarginTop: 16 }}>
       <CardContent>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, alignItems: 'flex-start' }}>
           <Box>
-            <Typography color="text.secondary" variant="body2" aria-label="Breadcrumb">
-              Scan Reports › {finding.name} › {finding.method} {finding.endpoint}
+            <Typography color="text.secondary" variant="body2" aria-label="Đường dẫn điều hướng">
+              Báo cáo › {localizeReportText(finding.name)} › {finding.method} {finding.endpoint}
             </Typography>
             <Typography variant="h6" sx={{ mt: 1 }}>
               {finding.method} {finding.endpoint}
@@ -995,39 +1009,50 @@ function FindingDetail({ findings, endpointAssessments, target, onClose }) {
             size="small"
           />
         </Box>
-        <Typography variant="subtitle2" sx={{ mt: 2 }}>What this means</Typography>
+        <Typography variant="subtitle2" sx={{ mt: 2 }}>Ý nghĩa</Typography>
         <Typography variant="body2" color="text.secondary">
           {findingDescription(finding.name)}
         </Typography>
-        <Typography variant="subtitle2" sx={{ mt: 2 }}>Why it was flagged</Typography>
+        <Typography variant="subtitle2" sx={{ mt: 2 }}>Vì sao cần chú ý?</Typography>
         {findings.map((item, index) => (
           <Box key={`${item.test_case}-${index}`} sx={{ mb: 0.75 }}>
             <Typography variant="body2" color="text.secondary">
-              {item.reason || 'The report contains evidence for this finding.'}
+              {localizeReportText(item.reason || 'The report contains evidence for this finding.')}
             </Typography>
             {item.request_condition && (
               <Typography variant="body2" color="text.secondary">
-                Test condition: {item.request_condition}
+                Điều kiện kiểm tra: {localizeReportText(item.request_condition)}
               </Typography>
             )}
-            {item.unverified && (
+            {typeof item.unverified === 'string' && item.unverified && (
               <Typography variant="body2" color="text.secondary">
-                Limitation: {item.unverified}
+                Lưu ý: {localizeReportText(item.unverified)}
+              </Typography>
+            )}
+            {item.unverified === true && (
+              <Typography variant="body2" color="text.secondary">
+                Lưu ý: Kết quả này chưa được xác nhận.
               </Typography>
             )}
           </Box>
         ))}
         <Typography variant="subtitle2" sx={{ mt: 2 }}>Trạng thái kiểm thử và phạm vi</Typography>
         <Typography variant="body2" color="text.secondary">
-          Finding status: {statusLabel}. Endpoint assessment: {endpoint?.assessment ?? 'Not reported'}.
-          {endpoint?.reason ? ` - ${endpoint.reason}` : ''}
+          {isGatewayBypass
+            ? `Kết quả kiểm tra: ${statusLabel}. Bài kiểm tra so sánh phản hồi qua cổng trung gian với truy cập trực tiếp đến dịch vụ nội bộ.`
+            : isRateLimit
+              ? `Kết quả kiểm tra: ${statusLabel}. Bài kiểm tra gửi một nhóm request baseline rồi một nhóm request burst để xem endpoint có giới hạn số yêu cầu hay không.`
+              : `Trạng thái: ${statusLabel}. Kết quả kiểm tra địa chỉ: ${localizeReportText(endpoint?.assessment ?? 'Not reported')}.${endpoint?.reason ? ` - ${localizeReportText(endpoint.reason)}` : ''}`}
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          Test case: {[...new Set(findings.map((item) => item.test_case).filter(Boolean))].join(', ') || 'Not reported'}
+          Loại kiểm tra:{' '}
+          {[...new Set(findings.map((item) => item.test_case).filter(Boolean))]
+            .map((testCase) => localizeReportText(testCase))
+            .join(', ') || 'Chưa có thông tin'}
         </Typography>
         {identityEvidence.length > 0 && (
           <>
-            <Typography variant="subtitle2" sx={{ mt: 2 }}>Observed owner / identity comparison</Typography>
+            <Typography variant="subtitle2" sx={{ mt: 2 }}>So sánh chủ sở hữu / danh tính ghi nhận được</Typography>
             <Box component="pre" sx={technicalEvidenceStyle}>
               {JSON.stringify(identityEvidence, null, 2)}
             </Box>
@@ -1036,7 +1061,7 @@ function FindingDetail({ findings, endpointAssessments, target, onClose }) {
         {findings.some((item) => item.evidence) && (
           <Box component="details" sx={{ mt: 2 }}>
             <Box component="summary" sx={{ cursor: 'pointer', fontWeight: 600 }}>
-              View sanitized request / response evidence
+              Xem bằng chứng request / response đã ẩn thông tin nhạy cảm
             </Box>
             {findings.filter((item) => item.evidence).map((item, index) => (
               <Box key={`${item.test_case}-${index}`} component="pre" sx={technicalEvidenceStyle}>
@@ -1084,11 +1109,11 @@ function FindingDetail({ findings, endpointAssessments, target, onClose }) {
         ))}
         {target && (
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 2 }}>
-            Scan target: {target}
+            Hệ thống được kiểm tra: {target}
           </Typography>
         )}
         <Box component="button" type="button" onClick={onClose} sx={reportButtonStyle}>
-          Close details
+          Đóng chi tiết
         </Box>
       </CardContent>
     </Card>
@@ -1123,7 +1148,7 @@ function FindingGroups({ findings, onSelect }) {
   if (findings.length === 0) {
     return (
       <Alert severity="info" sx={{ mt: 2 }}>
-        No confirmed or potential findings were reported.
+        Không ghi nhận vấn đề nào trong lượt quét này.
       </Alert>
     )
   }
@@ -1140,12 +1165,12 @@ function FindingGroups({ findings, onSelect }) {
       {[...groups.entries()].map(([name, entries]) => {
         const statuses = [...new Set(entries.map(({ finding }) => finding.status))]
         const groupStatus = statuses.length > 1
-          ? 'Mixed status'
+          ? 'Nhiều trạng thái'
           : statuses[0] === 'confirmed'
-            ? 'Confirmed'
+            ? 'Đã xác nhận'
             : statuses[0] === 'potential'
-              ? 'Potential'
-              : 'Inconclusive'
+              ? 'Cần kiểm tra lại'
+              : 'Chưa đủ thông tin'
         const endpoints = new Set(entries.map(({ finding }) => `${finding.method} ${finding.endpoint}`))
         const assessedSeverity = entries
           .map(({ finding }) => finding.severity)
@@ -1162,16 +1187,16 @@ function FindingGroups({ findings, onSelect }) {
               sx={{ cursor: 'pointer', '&:focus-visible': { outline: '2px solid #38BDF8' } }}
             >
               <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                <Typography component="span" variant="subtitle1" sx={{ fontWeight: 600 }}>{name}</Typography>
+                <Typography component="span" variant="subtitle1" sx={{ fontWeight: 600 }}>{localizeReportText(name)}</Typography>
                 <Chip
                   label={groupStatus}
                   size="small"
                   color={statuses.includes('confirmed') ? 'error' : 'warning'}
                   variant="outlined"
                 />
-                {assessedSeverity && <Chip label={assessedSeverity} size="small" variant="outlined" />}
+                {assessedSeverity && <Chip label={localizeReportPriority(assessedSeverity)} size="small" variant="outlined" />}
                 <Typography component="span" variant="body2" color="text.secondary">
-                  {endpoints.size} affected endpoint{endpoints.size === 1 ? '' : 's'}
+                  {endpoints.size} địa chỉ bị ảnh hưởng
                 </Typography>
               </Box>
               <Typography display="block" variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
@@ -1197,7 +1222,7 @@ function FindingGroups({ findings, onSelect }) {
                 >
                   <span>{finding.method} {finding.endpoint}</span>
                   <Chip
-                    label={finding.status === 'confirmed' ? 'Confirmed' : 'Potential'}
+                    label={finding.status === 'confirmed' ? 'Đã xác nhận' : 'Cần kiểm tra lại'}
                     size="small"
                     color={finding.status === 'confirmed' ? 'error' : 'warning'}
                   />
@@ -1217,6 +1242,10 @@ function ReportOverview({ summary, target, findings, fileDiscoveryError }) {
     : []
   const discovered = summary.discovered_endpoints ?? summary.total_endpoints
   const tested = summary.tested_endpoints
+  const confirmed = summary.confirmed_findings ??
+    findings.filter((item) => item.status === 'confirmed').length
+  const potential = summary.potential_findings ??
+    findings.filter((item) => item.status === 'potential').length
   const endpointCoverageIncomplete =
     typeof discovered === 'number' && typeof tested === 'number' && tested < discovered
   const discoveryErrors = Object.values(summary.discovery_errors ?? {}).filter(
@@ -1224,29 +1253,64 @@ function ReportOverview({ summary, target, findings, fileDiscoveryError }) {
   )
   const incomplete = summary.coverage_complete === false ||
     summary.overall_conclusion?.code === 'scan_failed' ||
+    summary.overall_conclusion?.code === 'scan_cancelled' ||
+    summary.scan_status === 'failed' ||
+    summary.scan_status === 'cancelled' ||
     limitations.length > 0 ||
     endpointCoverageIncomplete ||
     discoveryErrors.length > 0 ||
     Boolean(fileDiscoveryError)
+  const conclusion = summary.overall_conclusion
+  const conclusionLabels = {
+    vulnerabilities_confirmed: 'Đã xác nhận có vấn đề',
+    potential_vulnerabilities_found: 'Có kết quả cần xem lại',
+    scan_failed: 'Lượt quét gặp lỗi',
+    scan_cancelled: 'Lượt quét đã dừng',
+    inconclusive: 'Chưa đủ dữ liệu',
+    no_vulnerabilities_detected_in_tested_scope:
+      'Chưa thấy vấn đề',
+  }
+  const conclusionSeverity =
+    conclusion?.code === 'vulnerabilities_confirmed' || conclusion?.code === 'scan_failed'
+      ? 'error'
+      : conclusion?.code === 'potential_vulnerabilities_found' || incomplete
+        ? 'warning'
+        : conclusion?.code === 'no_vulnerabilities_detected_in_tested_scope'
+          ? 'success'
+          : 'info'
+  const conclusionText = {
+    vulnerabilities_confirmed:
+      `Đã xác nhận ${confirmed} vấn đề. Xem bên dưới để biết địa chỉ nào bị ảnh hưởng.`,
+    potential_vulnerabilities_found:
+      `Có ${potential} kết quả cần xem lại. Chưa thể khẳng định đây là lỗ hổng.`,
+    scan_failed:
+      'Lượt quét gặp lỗi giữa chừng nên kết quả chưa đầy đủ.',
+    scan_cancelled:
+      'Lượt quét đã dừng trước khi xong.',
+    inconclusive:
+      'Phần đã quét chưa thấy vấn đề. Còn phần chưa quét thì chưa thể kết luận.',
+    no_vulnerabilities_detected_in_tested_scope:
+      'Chưa thấy vấn đề ở phần đã quét. Phần chưa quét thì chưa thể kết luận.',
+  }[conclusion?.code] ?? localizeReportText(conclusion?.message) ??
+    'Xem danh sách kết quả bên dưới.'
 
   return (
     <Box>
-      <Alert severity={incomplete ? 'warning' : 'info'} sx={{ mb: 2 }}>
+      <Alert severity={conclusionSeverity} sx={{ mb: 2 }}>
         <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-          {summary.overall_conclusion?.label ?? 'Scan completed'}
+          {conclusionLabels[conclusion?.code] ??
+            (incomplete ? 'Chưa đủ thông tin để kết luận' : 'Tóm tắt kết quả')}
         </Typography>
-        {summary.overall_conclusion?.message && (
-          <Typography variant="body2">{summary.overall_conclusion.message}</Typography>
-        )}
+        <Typography variant="body2">{conclusionText}</Typography>
       </Alert>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        Target: {target || 'Not reported'}
+        Mục tiêu quét: {target || 'Chưa có thông tin'}
       </Typography>
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 1.5 }}>
         {[
-          ['Confirmed findings', summary.confirmed_findings ?? findings.filter((item) => item.status === 'confirmed').length],
-          ['Potential findings', summary.potential_findings ?? findings.filter((item) => item.status === 'potential').length],
-          ['Endpoints tested / discovered', `${summary.tested_endpoints ?? 0} / ${summary.discovered_endpoints ?? summary.total_endpoints ?? 0}`],
+          ['Đã xác nhận', confirmed],
+          ['Cần xem lại', potential],
+          ['Đã quét / tìm thấy', `${tested ?? 0} / ${discovered ?? 0}`],
         ].map(([label, value]) => (
           <Card key={label} variant="outlined">
             <CardContent sx={{ '&:last-child': { pb: 2 } }}>
@@ -1256,6 +1320,9 @@ function ReportOverview({ summary, target, findings, fileDiscoveryError }) {
           </Card>
         ))}
       </Box>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+        Đã quét {tested ?? 0} trên {discovered ?? 0} địa chỉ tìm thấy. Phần chưa quét không nằm trong kết quả.
+      </Typography>
     </Box>
   )
 }
@@ -1263,28 +1330,28 @@ function ReportOverview({ summary, target, findings, fileDiscoveryError }) {
 function ExecutiveSummary({ summary }) {
   const conclusion = summary.overall_conclusion
   const metrics = [
-    ['Confirmed findings', summary.confirmed_findings ?? 0],
-    ['Potential findings', summary.potential_findings ?? 0],
-    ['Endpoints discovered by analysis', summary.discovered_endpoints ?? 0],
-    ['Unique discovery endpoints', summary.unique_discovery_endpoints ?? 0],
-    ['Discovery inventory records', summary.discovery_inventory_records ?? summary.discovery_inventory_endpoints ?? 0],
-    ['Security input endpoints', summary.security_input_endpoints ?? 0],
-    ['Endpoints selected', summary.selected_endpoints ?? 0],
-    ['Endpoints with test requests', summary.attempted_endpoints ?? 0],
-    ['Endpoints actually tested', summary.tested_endpoints ?? 0],
-    ['Discovered endpoints skipped', summary.discovery_skipped_endpoints ?? 0],
-    ['Endpoints partially tested', summary.partially_tested_endpoints ?? 0],
-    ['Endpoints inconclusive', summary.inconclusive_endpoints ?? 0],
-    ['Endpoints untested / skipped', summary.untested_endpoints ?? 0],
-    ['Test cases attempted', summary.test_cases_attempted ?? 0],
-    ['JWT endpoint requests sent', summary.request_count ?? 0],
-    ['Not detected in this test', summary.not_detected_test_cases ?? 0],
-    ['Test cases confirmed', summary.confirmed_test_cases ?? 0],
-    ['Test cases potential', summary.potential_test_cases ?? 0],
-    ['Test cases inconclusive', summary.inconclusive_tests ?? 0],
-    ['Test cases errored', summary.error_tests ?? 0],
-    ['Test cases skipped', summary.skipped_tests ?? 0],
-    ['Test cases not implemented', summary.not_implemented_test_cases ?? 0],
+    ['Vấn đề đã xác nhận', summary.confirmed_findings ?? 0],
+    ['Vấn đề cần kiểm tra lại', summary.potential_findings ?? 0],
+    ['Địa chỉ tìm thấy', summary.discovered_endpoints ?? 0],
+    ['Địa chỉ tìm thấy duy nhất', summary.unique_discovery_endpoints ?? 0],
+    ['Bản ghi tìm kiếm', summary.discovery_inventory_records ?? summary.discovery_inventory_endpoints ?? 0],
+    ['Địa chỉ đủ điều kiện kiểm tra', summary.security_input_endpoints ?? 0],
+    ['Địa chỉ được chọn', summary.selected_endpoints ?? 0],
+    ['Địa chỉ đã gửi yêu cầu kiểm tra', summary.attempted_endpoints ?? 0],
+    ['Địa chỉ đã kiểm tra', summary.tested_endpoints ?? 0],
+    ['Địa chỉ bị bỏ qua khi tìm kiếm', summary.discovery_skipped_endpoints ?? 0],
+    ['Địa chỉ mới kiểm tra một phần', summary.partially_tested_endpoints ?? 0],
+    ['Địa chỉ chưa đủ thông tin', summary.inconclusive_endpoints ?? 0],
+    ['Địa chỉ chưa kiểm tra / bị bỏ qua', summary.untested_endpoints ?? 0],
+    ['Phép thử đã thực hiện', summary.test_cases_attempted ?? 0],
+    ['Yêu cầu kiểm tra JWT đã gửi', summary.request_count ?? 0],
+    ['Không phát hiện vấn đề trong phép thử', summary.not_detected_test_cases ?? 0],
+    ['Phép thử xác nhận có vấn đề', summary.confirmed_test_cases ?? 0],
+    ['Phép thử cần kiểm tra lại', summary.potential_test_cases ?? 0],
+    ['Phép thử chưa đủ thông tin', summary.inconclusive_tests ?? 0],
+    ['Phép thử gặp lỗi', summary.error_tests ?? 0],
+    ['Phép thử bị bỏ qua', summary.skipped_tests ?? 0],
+    ['Phép thử chưa được triển khai', summary.not_implemented_test_cases ?? 0],
   ]
 
   return (
@@ -1301,14 +1368,14 @@ function ExecutiveSummary({ summary }) {
         }
       >
         <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-          {conclusion?.label ?? 'Inconclusive - Further Testing Required'}
+          {localizeReportText(conclusion?.label ?? 'Inconclusive - Further Testing Required')}
         </Typography>
         {conclusion?.message && (
-          <Typography variant="body2">{conclusion.message}</Typography>
+          <Typography variant="body2">{localizeReportText(conclusion.message)}</Typography>
         )}
         {summary.failure_reason && (
           <Typography variant="body2" sx={{ mt: 1 }}>
-            Failure: {summary.failure_reason}
+            Lý do lỗi: {localizeReportText(summary.failure_reason)}
           </Typography>
         )}
       </Alert>
@@ -1326,13 +1393,13 @@ function ExecutiveSummary({ summary }) {
         ))}
       </Box>
       <Typography color="text.secondary" variant="body2" sx={{ mt: 2 }}>
-        Discovered endpoints: {summary.discovered_endpoints ?? 0}. Scope: {summary.scope ?? 'Not reported.'}
+        Địa chỉ tìm thấy: {summary.discovered_endpoints ?? 0}. Phạm vi: {localizeReportText(summary.scope ?? 'Not reported.')}
       </Typography>
       <Typography color="text.secondary" variant="body2">
-        Request count: {summary.request_count_scope ?? 'Request scope not reported.'}
+        Số yêu cầu: {localizeReportText(summary.request_count_scope ?? 'Request scope not reported.')}
       </Typography>
       <Typography color="text.secondary" variant="body2">
-        {summary.test_case_count_note ?? 'Skipped and not-implemented cases are separate counts.'}
+        {localizeReportText(summary.test_case_count_note ?? 'Skipped and not-implemented cases are separate counts.')}
       </Typography>
       {summary.jwt_authentication_workflow && (
         <Box
@@ -1343,26 +1410,26 @@ function ExecutiveSummary({ summary }) {
             borderRadius: 1,
           }}
         >
-          <Typography variant="subtitle2">JWT authentication workflow</Typography>
+          <Typography variant="subtitle2">Quy trình xác thực JWT</Typography>
           <Typography color="text.secondary" variant="body2">
-            Login discovery: {summary.jwt_authentication_workflow.login_discovery_status}.
-            {' '}Selected route: {summary.jwt_authentication_workflow.selected_login_route
+            Tìm đường dẫn đăng nhập: {localizeReportText(summary.jwt_authentication_workflow.login_discovery_status)}.
+            {' '}Đường dẫn được chọn: {summary.jwt_authentication_workflow.selected_login_route
               ? `${summary.jwt_authentication_workflow.selected_login_method} ${summary.jwt_authentication_workflow.selected_login_route}`
-              : 'none'}.
-            {' '}Attempt: {summary.jwt_authentication_workflow.login_attempt_status}.
-            {' '}Authentication: {summary.jwt_authentication_workflow.authentication_result}.
-            {' '}Token/session detected: {summary.jwt_authentication_workflow.token_or_session_detected ? 'yes' : 'no'}.
+              : 'không có'}.
+            {' '}Kết quả gửi yêu cầu: {localizeReportText(summary.jwt_authentication_workflow.login_attempt_status)}.
+            {' '}Kết quả xác thực: {localizeReportText(summary.jwt_authentication_workflow.authentication_result)}.
+            {' '}Tìm thấy token/phiên đăng nhập: {summary.jwt_authentication_workflow.token_or_session_detected ? 'có' : 'không'}.
           </Typography>
           {summary.jwt_authentication_workflow.selected_login_evidence_source?.length > 0 && (
             <Typography color="text.secondary" variant="body2">
-              Evidence source: {summary.jwt_authentication_workflow.selected_login_evidence_source.join(', ')}
+              Nguồn bằng chứng: {summary.jwt_authentication_workflow.selected_login_evidence_source.join(', ')}
             </Typography>
           )}
           <Typography color="text.secondary" variant="body2">
-            JWT endpoint coverage: {summary.jwt_authentication_workflow.eligible_endpoints} eligible,{' '}
-            {summary.jwt_authentication_workflow.selected_endpoints} selected,{' '}
-            {summary.jwt_authentication_workflow.actually_tested_endpoints} tested;{' '}
-            {summary.jwt_authentication_workflow.request_count} endpoint requests.
+            Phạm vi kiểm tra JWT: đủ điều kiện {summary.jwt_authentication_workflow.eligible_endpoints}, đã chọn{' '}
+            {summary.jwt_authentication_workflow.selected_endpoints}, đã kiểm tra{' '}
+            {summary.jwt_authentication_workflow.actually_tested_endpoints}; đã gửi{' '}
+            {summary.jwt_authentication_workflow.request_count} yêu cầu.
           </Typography>
           {summary.jwt_authentication_workflow.login_attempts?.map((attempt, index) => (
             <Typography
@@ -1370,9 +1437,9 @@ function ExecutiveSummary({ summary }) {
               color="text.secondary"
               variant="body2"
             >
-              {attempt.method} {attempt.path}: {attempt.status}
+              {attempt.method} {attempt.path}: {localizeReportText(attempt.status)}
               {attempt.http_status ? ` (HTTP ${attempt.http_status})` : ''}
-              {attempt.reason ? ` - ${attempt.reason}` : ''}
+              {attempt.reason ? ` - ${localizeReportText(attempt.reason)}` : ''}
             </Typography>
           ))}
         </Box>
@@ -1492,7 +1559,7 @@ function App() {
           : available[0]?.id || defaultWordlistFile
       })
     } catch (caughtError) {
-      setWordlistError(caughtError.message || 'Wordlists could not be loaded.')
+      setWordlistError(localizeErrorText(caughtError.message) || 'Không tải được danh sách đường dẫn.')
     } finally {
       setWordlistLoading(false)
     }
@@ -1583,7 +1650,7 @@ function App() {
     const scanTarget = targetOverride || target.trim()
     const isFollowupScan = Boolean(targetOverride)
     if (!scanTarget) {
-      setError('Enter a valid HTTP(S) target URL, for example https://api.example.com.')
+      setError('Hãy nhập URL HTTP(S) hợp lệ, ví dụ https://api.example.com.')
       return
     }
     if (
@@ -1592,7 +1659,7 @@ function App() {
       && selectedModules.gateway_bypass
       && Boolean(gatewayBypassPortStart.trim()) !== Boolean(gatewayBypassPortEnd.trim())
     ) {
-      setError('Enter both the start and end port, or leave both blank for the default range.')
+      setError('Hãy nhập cả cổng bắt đầu và cổng kết thúc, hoặc để trống cả hai để dùng khoảng mặc định.')
       return
     }
     let jwtAllowlist = null
@@ -1600,7 +1667,7 @@ function App() {
       try {
         jwtAllowlist = JSON.parse(jwtAllowlistText)
         if (!Array.isArray(jwtAllowlist)) {
-          throw new Error('JWT allowlist must be a JSON array.')
+          throw new Error('Danh sách endpoint JWT phải là một mảng JSON.')
         }
         const invalid = jwtAllowlist.find((entry) =>
           !entry
@@ -1611,10 +1678,10 @@ function App() {
           ),
         )
         if (invalid) {
-          throw new Error('Each JWT allowlist entry must use a supported HTTP method and start with /.')
+          throw new Error('Mỗi mục trong danh sách JWT phải dùng phương thức HTTP được hỗ trợ và bắt đầu bằng /.')
         }
       } catch (caughtError) {
-        setError(caughtError.message || 'JWT allowlist is not valid JSON.')
+        setError(localizeErrorText(caughtError.message) || 'Danh sách endpoint JWT không phải JSON hợp lệ.')
         return
       }
     }
@@ -1668,7 +1735,7 @@ function App() {
       }
 
       const reader = response.body?.getReader()
-      if (!reader) throw new Error('The scan progress stream is unavailable.')
+      if (!reader) throw new Error('Không nhận được luồng tiến trình quét.')
       const decoder = new TextDecoder()
       let buffer = ''
       let completed = null
@@ -1703,7 +1770,7 @@ function App() {
       }
       if (buffer.trim()) handleEvent(buffer)
       if (streamError) throw streamError
-      if (!completed) throw new Error('The scan ended before returning its report.')
+      if (!completed) throw new Error('Lượt quét kết thúc trước khi trả về báo cáo.')
 
       const payload = completed.payload
       setScanStages(payload.discovery_stages ?? [])
@@ -1733,7 +1800,7 @@ function App() {
       }
     } catch (caughtError) {
       if (caughtError.name === 'AbortError') {
-        setError('Scan cancelled before a complete report was returned.')
+        setError('Lượt quét đã dừng trước khi có báo cáo đầy đủ.')
         setScanResults([])
         setScanResultsTarget('')
         setScanDiscoveryResults([])
@@ -1752,23 +1819,23 @@ function App() {
           scan_status: 'cancelled',
           overall_conclusion: {
             code: 'scan_cancelled',
-            label: 'Scan Cancelled',
-            message: 'The scan was cancelled before all tests completed.',
+            label: 'Đã dừng lượt quét',
+            message: 'Lượt quét đã dừng trước khi hoàn tất các phép thử.',
           },
           coverage_complete: false,
-          coverage_limitations: ['The scan was cancelled before completion.'],
+          coverage_limitations: ['Lượt quét đã dừng trước khi hoàn tất.'],
         })
         setScanStages((current) =>
           current.map((stage) =>
             stage.status === 'running'
-              ? { ...stage, status: 'cancelled', detail: 'Scan cancelled before this stage completed.' }
+              ? { ...stage, status: 'cancelled', detail: 'Lượt quét dừng trước khi bước này hoàn tất.' }
               : stage
           )
         )
         setUnscannedOrigins([])
         setSelectedUnscannedOrigin('')
       } else {
-        setError(caughtError.message || 'The scan could not be completed.')
+        setError(localizeErrorText(caughtError.message) || 'Không thể hoàn tất lượt quét.')
       }
     } finally {
       if (scanAbortController.current === controller) {
@@ -1804,14 +1871,14 @@ function App() {
       setReportDownloadError('')
     } catch (caughtError) {
       console.error('Report download failed.', caughtError)
-      setReportDownloadError('The report could not be downloaded. Please try again.')
+      setReportDownloadError('Không tải được báo cáo. Vui lòng thử lại.')
     }
   }
 
   const runFileDiscovery = async () => {
     const scanTarget = target.trim()
     if (!scanTarget) {
-      setFileDiscoveryError('Enter a valid HTTP(S) target URL on the Scan page first.')
+      setFileDiscoveryError('Hãy nhập URL HTTP(S) hợp lệ ở trang Khám phá trước.')
       return
     }
 
@@ -1843,7 +1910,7 @@ function App() {
       setFileDiscoveryResults(payload.results ?? [])
       setFileDiscoverySummary(payload.summary ?? {})
     } catch (caughtError) {
-      setFileDiscoveryError(caughtError.message || 'File Discovery could not be completed.')
+      setFileDiscoveryError(localizeErrorText(caughtError.message) || 'Không thể hoàn tất File Discovery.')
     } finally {
       setFileDiscoveryLoading(false)
     }
@@ -1959,7 +2026,7 @@ function App() {
             <Box sx={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
               <Card sx={{ flex: '1 1 180px' }}>
                 <CardContent>
-                  <Typography color="text.secondary">Endpoints</Typography>
+                  <Typography color="text.secondary">Địa chỉ API</Typography>
                   <Typography variant="h3" sx={{ mt: 1, fontWeight: 700 }}>
                     {endpointSummary.total}
                   </Typography>
@@ -1968,19 +2035,19 @@ function App() {
 
               <Card sx={{ flex: '1 1 180px' }}>
                 <CardContent>
-                  <Typography color="text.secondary">Potential findings</Typography>
+                  <Typography color="text.secondary">Kết quả cần xem lại</Typography>
                   <Typography variant="h3" sx={{ mt: 1, fontWeight: 700 }}>
                     {totalPotentialFindings}
                   </Typography>
                   <Typography color="text.secondary" variant="body2">
-                    From executed test cases; {summary.untested_endpoints ?? 0} discovered endpoints remain untested.
+                    Từ các phép thử đã chạy; còn {summary.untested_endpoints ?? 0} địa chỉ tìm thấy chưa được kiểm tra.
                   </Typography>
                 </CardContent>
               </Card>
 
               <Card sx={{ flex: '1 1 180px' }}>
                 <CardContent>
-                  <Typography color="text.secondary">Scans</Typography>
+                  <Typography color="text.secondary">Lượt quét</Typography>
                   <Typography variant="h3" sx={{ mt: 1, fontWeight: 700 }}>
                     {scanCount}
                   </Typography>
@@ -1991,10 +2058,10 @@ function App() {
             <Card sx={{ mt: 4 }}>
               <CardContent>
                 <Typography variant="h6" sx={{ mb: 1 }}>
-                  Discovery summary
+                  Tóm tắt tìm kiếm
                 </Typography>
                 <Typography color="text.secondary">
-                  {endpointSummary.auth} authentication endpoints, {endpointSummary.resource} resource endpoints, and {endpointSummary.total} total endpoints discovered.
+                  Tìm thấy {endpointSummary.auth} địa chỉ xác thực, {endpointSummary.resource} địa chỉ tài nguyên và tổng cộng {endpointSummary.total} địa chỉ.
                 </Typography>
               </CardContent>
             </Card>
@@ -2004,7 +2071,7 @@ function App() {
         {activePage === 'Scan' && (
           <>
             <Typography variant="h6" sx={{ mb: 2 }}>
-              Scan Target
+              Mục tiêu quét
             </Typography>
 
             <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
@@ -2028,10 +2095,10 @@ function App() {
 
               <Box component="details" sx={{ flex: '1 1 100%', mt: 1 }}>
                 <Box component="summary" sx={{ cursor: 'pointer', fontWeight: 600 }}>
-                  Scan options - {scanMode === 'full' ? 'Full scan' : 'Standard scan'} ·{' '}
+                  Tùy chọn quét - {scanMode === 'full' ? 'Quét đầy đủ' : 'Quét tiêu chuẩn'} ·{' '}
                   {selectedModuleCount > 0
-                    ? `${selectedModuleCount} security checks`
-                    : 'Discovery only'}
+                    ? `${selectedModuleCount} nhóm kiểm tra`
+                    : 'Chỉ tìm địa chỉ'}
                 </Box>
                 <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', mt: 1 }}>
                   <FormControl sx={{ minWidth: 180 }}>
@@ -2050,17 +2117,17 @@ function App() {
                   </FormControl>
                   <Box sx={{ flex: '1 1 100%' }}>
                     <Typography variant="subtitle1" sx={{ mb: 0.5 }}>
-                      Security checks
+                      Nhóm kiểm tra bảo mật
                     </Typography>
                     <Typography color="text.secondary" variant="body2" sx={{ mb: 0.5 }}>
-                      Choose optional checks for targets in your approved assessment scope.
+                      Chọn các phép thử phù hợp với mục tiêu đã được phép kiểm tra.
                     </Typography>
                     <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
                       {[
-                        ['jwt_authentication', 'JWT / Authentication'],
+                        ['jwt_authentication', 'JWT / Xác thực'],
                         ['bola', 'BOLA'],
-                        ['rate_limit', 'Rate Limit'],
-                        ['gateway_bypass', 'Gateway Bypass'],
+                        ['rate_limit', 'Giới hạn số yêu cầu'],
+                        ['gateway_bypass', 'Kiểm tra truy cập qua cổng trung gian'],
                       ].map(([module, label]) => (
                         <FormControlLabel
                           key={module}
@@ -2082,7 +2149,7 @@ function App() {
                       ))}
                     </Box>
                     <Typography color="text.secondary" variant="caption">
-                      Endpoint discovery always runs. Login/session setup is shared when needed.
+                      Bước tìm địa chỉ luôn được chạy. Đăng nhập và phiên dùng chung khi cần.
                     </Typography>
                   </Box>
                 </Box>
@@ -2106,7 +2173,7 @@ function App() {
                 }}
               >
                 {loading && <CircularProgress size={16} color="inherit" />}
-                {loading ? 'SCANNING...' : 'SCAN'}
+                {loading ? 'ĐANG QUÉT...' : 'BẮT ĐẦU QUÉT'}
               </Box>
               {loading && (
                 <Box
@@ -2123,7 +2190,7 @@ function App() {
                     cursor: 'pointer',
                   }}
                 >
-                  CANCEL SCAN
+                  DỪNG QUÉT
                 </Box>
               )}
             </Box>
@@ -2140,7 +2207,7 @@ function App() {
                   />
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer', fontWeight: 700 }}>
-                      Findings ({findings.length}) - select a finding for details
+                      Kết quả ({findings.length}) - chọn một kết quả để xem chi tiết
                     </Box>
                     <FindingGroups
                       findings={findings}
@@ -2165,41 +2232,41 @@ function App() {
 
             <Box component="details" sx={{ mt: 3 }}>
               <Box component="summary" sx={{ cursor: 'pointer', fontWeight: 700 }}>
-                Scan coverage metrics
+                Thống kê phạm vi quét
               </Box>
               <Box sx={{ mt: 2 }}>
                 <Typography variant="h6" sx={{ mb: 2 }}>
-                  Detailed coverage
+                  Chi tiết phạm vi
                 </Typography>
               <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 1, mb: 3 }}>
                 {[
-                  ['Scan mode', summary.scan_mode === 'full' ? 'Full Scan' : 'Standard Scan'],
-                  ['Security modules', (summary.enabled_modules ?? [])
+                  ['Chế độ quét', summary.scan_mode === 'full' ? 'Quét đầy đủ' : 'Quét tiêu chuẩn'],
+                  ['Nhóm kiểm tra', (summary.enabled_modules ?? [])
                     .map((module) => ({
-                      jwt_authentication: 'JWT / Authentication',
+                      jwt_authentication: 'JWT / Xác thực',
                       bola: 'BOLA',
-                      rate_limit: 'Rate Limit',
-                      gateway_bypass: 'Gateway Bypass',
+                      rate_limit: 'Giới hạn số yêu cầu',
+                      gateway_bypass: 'Kiểm tra truy cập qua cổng trung gian',
                     })[module] ?? module)
-                    .join(', ') || 'Discovery only'],
-                  ['Discovery inventory records', summary.discovery_inventory_records ?? summary.discovery_inventory_endpoints ?? scanDiscoveryResults.length],
-                  ['Eligible API records', summary.security_input_endpoints ?? 0],
-                  ['JWT-eligible endpoints', summary.jwt_eligible_endpoints ?? 0],
-                  ['Actionable endpoints', summary.actionable_discovery_endpoints ?? 0],
-                  ['Not Found excluded', summary.excluded_not_found_discovery_endpoints ?? 0],
-                  ['Endpoints selected', summary.selected_endpoints ?? 0],
-                  ['Actually tested endpoints', summary.tested_endpoints ?? 0],
-                  ['Skipped or excluded endpoints', summary.skipped_endpoints ?? 0],
-                  ['Test cases attempted', summary.test_cases_attempted ?? 0],
-                  ['Rate-limit endpoints tested', rateLimitAssessments.length],
-                  ['Rate-limit requests', summary.rate_limit_request_count ?? 0],
-                  ['Test cases completed', summary.test_cases_completed ?? 0],
-                  ['Test cases inconclusive', summary.inconclusive_tests ?? 0],
-                  ['Test case errors', summary.error_tests ?? 0],
-                  ['Not implemented', summary.not_implemented_test_cases ?? 0],
-                  ['New routes', (summary.discovery_rounds ?? []).reduce((total, round) => total + (round.new_results ?? 0), 0)],
-                  ['Duplicate results', (summary.discovery_rounds ?? []).reduce((total, round) => total + (round.duplicate_results ?? 0), 0)],
-                  ['Failed / skipped stages', scanStages.filter((stage) => ['failed', 'error', 'skipped'].includes(stage.status)).length],
+                    .join(', ') || 'Chỉ tìm địa chỉ'],
+                  ['Bản ghi tìm kiếm', summary.discovery_inventory_records ?? summary.discovery_inventory_endpoints ?? scanDiscoveryResults.length],
+                  ['Bản ghi API đủ điều kiện', summary.security_input_endpoints ?? 0],
+                  ['Địa chỉ đủ điều kiện JWT', summary.jwt_eligible_endpoints ?? 0],
+                  ['Địa chỉ có thể kiểm tra', summary.actionable_discovery_endpoints ?? 0],
+                  ['Loại bỏ vì không tìm thấy', summary.excluded_not_found_discovery_endpoints ?? 0],
+                  ['Địa chỉ được chọn', summary.selected_endpoints ?? 0],
+                  ['Địa chỉ đã kiểm tra', summary.tested_endpoints ?? 0],
+                  ['Địa chỉ bị bỏ qua hoặc loại', summary.skipped_endpoints ?? 0],
+                  ['Phép thử đã gửi', summary.test_cases_attempted ?? 0],
+                  ['Địa chỉ đã kiểm tra giới hạn số yêu cầu', rateLimitAssessments.length],
+                  ['Yêu cầu giới hạn số yêu cầu', summary.rate_limit_request_count ?? 0],
+                  ['Phép thử đã hoàn tất', summary.test_cases_completed ?? 0],
+                  ['Phép thử chưa đủ thông tin', summary.inconclusive_tests ?? 0],
+                  ['Phép thử gặp lỗi', summary.error_tests ?? 0],
+                  ['Chưa triển khai', summary.not_implemented_test_cases ?? 0],
+                  ['Route mới', (summary.discovery_rounds ?? []).reduce((total, round) => total + (round.new_results ?? 0), 0)],
+                  ['Kết quả trùng', (summary.discovery_rounds ?? []).reduce((total, round) => total + (round.duplicate_results ?? 0), 0)],
+                  ['Bước gặp lỗi / bị bỏ qua', scanStages.filter((stage) => ['failed', 'error', 'skipped'].includes(stage.status)).length],
                 ].map(([label, value]) => (
                   <Box key={label} sx={{ p: 1.5, border: '1px solid #334155', borderRadius: 1 }}>
                     <Typography color="text.secondary" variant="body2">{label}</Typography>
@@ -2212,15 +2279,15 @@ function App() {
 
             <Box component="details" sx={{ mt: 2 }}>
               <Box component="summary" sx={{ cursor: 'pointer', fontWeight: 700 }}>
-                Discovered endpoints ({visibleScanDiscoveryResults.length})
+                Địa chỉ đã tìm thấy ({visibleScanDiscoveryResults.length})
               </Box>
               <Typography color="text.secondary" variant="body2" sx={{ mt: 1, mb: 2 }}>
-                Search and filter the API inventory found during this scan.
+                Tìm và lọc danh mục API đã tìm trong lượt quét này.
               </Typography>
             <Box
               component="input"
               aria-label="Tìm endpoint đã khám phá"
-              placeholder="Search path, origin, method, or source"
+              placeholder="Tìm theo đường dẫn, tên máy chủ, phương thức hoặc nguồn"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
               sx={{
@@ -2246,10 +2313,10 @@ function App() {
             <DiscoveryResultsTable results={visibleScanDiscoveryResults} />
             <Box component="details" sx={{ mt: 2 }}>
               <Box component="summary" sx={{ cursor: 'pointer' }}>
-                Excluded / Not Found ({notFoundDiscoveryResults.length})
+                Loại bỏ / Không tìm thấy ({notFoundDiscoveryResults.length})
               </Box>
               <Typography color="text.secondary" variant="body2" sx={{ my: 1 }}>
-                Raw discovery observations and status codes are retained here for audit; these routes are not included in security testing.
+                Các kết quả tìm kiếm và mã trạng thái gốc được giữ lại để xem lại; các route này không dùng để kiểm tra bảo mật.
               </Typography>
               <DiscoveryResultsTable results={notFoundDiscoveryResults} />
             </Box>
@@ -2257,31 +2324,31 @@ function App() {
 
             <Box component="details" sx={{ mt: 2 }}>
               <Box component="summary" sx={{ cursor: 'pointer', fontWeight: 700 }}>
-                Detailed security test results
+                Kết quả kiểm tra bảo mật chi tiết
               </Box>
               <Card sx={{ mt: 2 }}>
                 <CardContent>
                   <Box component="details">
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
-                      Executive summary and coverage
+                      Tóm tắt và phạm vi
                     </Box>
                     <ExecutiveSummary summary={summary} />
                   </Box>
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
-                      Endpoint assessments and test cases
+                      Đánh giá từng địa chỉ và phép thử
                     </Box>
                     <EndpointAssessments assessments={endpointAssessments} findings={findings} />
                   </Box>
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
-                      Rate-limit results ({rateLimitAssessments.length})
+                      Kết quả giới hạn số yêu cầu ({rateLimitAssessments.length})
                     </Box>
                     <RateLimitResults assessments={rateLimitAssessments} summary={summary} />
                   </Box>
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
-                      BOLA results
+                      Kết quả BOLA
                     </Box>
                     <BolaCorrelationResults
                       assessments={bolaAssessments}
@@ -2292,7 +2359,7 @@ function App() {
                   </Box>
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
-                      Gateway Bypass results
+                      Kết quả kiểm tra truy cập qua cổng trung gian
                     </Box>
                     <GatewayBypassResults report={gatewayBypass} />
                   </Box>
@@ -2307,19 +2374,18 @@ function App() {
         {activePage === 'File Discovery' && (
           <>
             <Alert severity="info" sx={{ mb: 2 }}>
-              Endpoint discovery is included in the main Scan workflow. Use this page to configure and run a focused discovery pass.
+              Việc tìm địa chỉ đã nằm trong quy trình quét chính. Trang này dùng để chạy một lượt tìm địa chỉ riêng.
             </Alert>
             <Card>
               <CardContent>
                 <Typography variant="h6" sx={{ mb: 2 }}>
-                  Discovery scope and limits
+                  Phạm vi và giới hạn tìm kiếm
                 </Typography>
                 <Typography color="text.secondary" variant="body2" sx={{ mb: 2 }}>
-                  The Scan target URL is used for discovery and endpoint verification without
-                  changing its scheme, host, or port. File Discovery currently requires a
-                  loopback target on the scanner host. Discovered URLs on the same hostname
-                  may be scanned across different schemes or ports; other hostnames are excluded.
-                  Redirects are not followed.
+                  URL mục tiêu dùng để tìm địa chỉ và xác minh. File Discovery hiện chỉ
+                  chấp nhận mục tiêu nội bộ trên máy đang chạy MicroScan. Các URL cùng tên máy chủ
+                  có thể được kiểm tra trên scheme hoặc cổng khác; tên máy chủ khác sẽ bị loại.
+                  Không theo dõi redirect.
                 </Typography>
 
                 <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
@@ -2328,11 +2394,11 @@ function App() {
                     <Box component="input" type="number" min="0.5" max="5" step="0.5" value={requestsPerSecond} onChange={(event) => setRequestsPerSecond(event.target.value)} sx={{ width: '100%', boxSizing: 'border-box', px: 1.5, py: 1.2, borderRadius: 1, border: '1px solid #334155', backgroundColor: '#111827', color: '#E5E7EB' }} />
                   </Box>
                   <Box>
-                    <Typography variant="body2" sx={{ mb: 0.5 }}>Timeout (seconds, max 15)</Typography>
+                    <Typography variant="body2" sx={{ mb: 0.5 }}>Thời gian chờ (giây, tối đa 15)</Typography>
                     <Box component="input" type="number" min="1" max="15" value={fileTimeout} onChange={(event) => setFileTimeout(event.target.value)} sx={{ width: '100%', boxSizing: 'border-box', px: 1.5, py: 1.2, borderRadius: 1, border: '1px solid #334155', backgroundColor: '#111827', color: '#E5E7EB' }} />
                   </Box>
                   <Box>
-                    <Typography variant="body2" sx={{ mb: 0.5 }}>Concurrent requests (max 5)</Typography>
+                    <Typography variant="body2" sx={{ mb: 0.5 }}>Yêu cầu cùng lúc (tối đa 5)</Typography>
                     <Box component="input" type="number" min="1" max="5" value={fileConcurrency} onChange={(event) => setFileConcurrency(event.target.value)} sx={{ width: '100%', boxSizing: 'border-box', px: 1.5, py: 1.2, borderRadius: 1, border: '1px solid #334155', backgroundColor: '#111827', color: '#E5E7EB' }} />
                   </Box>
                 </Box>
@@ -2345,12 +2411,12 @@ function App() {
                       onChange={(event) => setUseCustomWordlist(event.target.checked)}
                     />
                   )}
-                  label="Use custom paths instead of the Settings wordlist"
+                  label="Dùng đường dẫn tự nhập thay vì danh sách mặc định"
                 />
                 {useCustomWordlist && (
                   <Box
                     component="textarea"
-                    aria-label="Wordlist tùy chỉnh"
+                    aria-label="Danh sách đường dẫn tùy chỉnh"
                     placeholder={'robots.txt\nsitemap.xml\napi/v1'}
                     value={customWordlist}
                     onChange={(event) => setCustomWordlist(event.target.value)}
@@ -2361,21 +2427,21 @@ function App() {
                 <FormControlLabel
                   sx={{ display: 'flex', mt: 1 }}
                   control={<Checkbox checked={verifyEndpoints} onChange={(event) => setVerifyEndpoints(event.target.checked)} />}
-                  label="Verify discovered endpoints on the scan target (GET only)"
+                  label="Xác minh địa chỉ tìm thấy trên mục tiêu quét (chỉ GET)"
                 />
 
                 <FormControlLabel
                   sx={{ display: 'flex', mt: 1 }}
                   control={<Checkbox checked={includeKiterunner} onChange={(event) => setIncludeKiterunner(event.target.checked)} />}
-                  label="Include results from the current Kiterunner scan"
+                  label="Dùng kết quả từ lượt Kiterunner hiện tại"
                 />
                 <Box component="button" disabled={fileDiscoveryLoading} onClick={runFileDiscovery} sx={{ mt: 2, px: 3, py: 1.5, border: 'none', borderRadius: 1, backgroundColor: fileDiscoveryLoading ? '#475569' : 'primary.main', color: '#0B1120', fontWeight: 700, cursor: fileDiscoveryLoading ? 'default' : 'pointer', display: 'flex', alignItems: 'center', gap: 1 }}>
                   {fileDiscoveryLoading && <CircularProgress size={16} color="inherit" />}
-                  {fileDiscoveryLoading ? 'DISCOVERING...' : 'START FILE DISCOVERY'}
+                  {fileDiscoveryLoading ? 'ĐANG TÌM...' : 'BẮT ĐẦU TÌM TỆP'}
                 </Box>
                 {fileDiscoveryLoading && (
                   <Typography role="status" color="text.secondary" variant="body2" sx={{ mt: 1 }}>
-                    Scanning the bounded wordlist and analyzing same-origin JavaScript. This request cannot be cancelled once submitted.
+                    Đang duyệt danh sách đường dẫn đã giới hạn và phân tích JavaScript cùng nguồn. Sau khi gửi, lượt này không thể dừng.
                   </Typography>
                 )}
               </CardContent>
@@ -2386,14 +2452,14 @@ function App() {
             <Card sx={{ mt: 3 }}>
               <CardContent>
                 <Typography variant="h6" sx={{ mb: 2 }}>
-                  Unified discovery results ({visibleFileResults.length})
+                  Tất cả kết quả tìm kiếm ({visibleFileResults.length})
                 </Typography>
                 {fileDiscoverySummary.requests_made !== undefined && (
                   <Typography color="text.secondary" variant="body2" sx={{ mb: 2 }}>
-                    {fileDiscoverySummary.scripts_analyzed} JavaScript file(s) analyzed · {fileDiscoverySummary.requests_made} request(s) sent
-                    {fileDiscoverySummary.wordlist_name ? ` · Wordlist: ${fileDiscoverySummary.wordlist_name}` : ''}
-                    {fileDiscoverySummary.wordlist_truncated ? ` · limited to the first ${fileDiscoverySummary.wordlist_paths} paths` : ''}
-                    {fileDiscoverySummary.execution_time_limited ? ' · execution time limit reached; remaining results are inconclusive' : ''}
+                    Đã phân tích {fileDiscoverySummary.scripts_analyzed} tệp JavaScript · đã gửi {fileDiscoverySummary.requests_made} yêu cầu
+                    {fileDiscoverySummary.wordlist_name ? ` · Danh sách: ${fileDiscoverySummary.wordlist_name}` : ''}
+                    {fileDiscoverySummary.wordlist_truncated ? ` · chỉ dùng ${fileDiscoverySummary.wordlist_paths} đường dẫn đầu` : ''}
+                    {fileDiscoverySummary.execution_time_limited ? ' · hết thời gian chạy; phần còn lại chưa đủ dữ liệu' : ''}
                   </Typography>
                 )}
                 <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', mb: 2 }}>
@@ -2403,13 +2469,13 @@ function App() {
                     onChange={setDiscoveryCategoryFilter}
                   />
                   <FormControl size="small" sx={{ minWidth: 190 }}>
-                    <InputLabel id="file-source-label">Source</InputLabel>
-                    <Select labelId="file-source-label" value={sourceFilter} label="Source" onChange={(event) => setSourceFilter(event.target.value)}>
+                    <InputLabel id="file-source-label">Nguồn</InputLabel>
+                    <Select labelId="file-source-label" value={sourceFilter} label="Nguồn" onChange={(event) => setSourceFilter(event.target.value)}>
                       <MenuItem value="all">Tất cả nguồn</MenuItem>
-                      <MenuItem value="wordlist">Wordlist</MenuItem>
+                      <MenuItem value="wordlist">Danh sách đường dẫn</MenuItem>
                       <MenuItem value="html">HTML</MenuItem>
                       <MenuItem value="javascript">JavaScript</MenuItem>
-                      <MenuItem value="gateway_verification">Gateway verification</MenuItem>
+                      <MenuItem value="gateway_verification">Xác minh cổng trung gian</MenuItem>
                       <MenuItem value="kiterunner">Kiterunner</MenuItem>
                     </Select>
                   </FormControl>
@@ -2433,7 +2499,7 @@ function App() {
                         <TableCell>URL</TableCell>
                         <TableCell>Phương thức</TableCell>
                         <TableCell>Trạng thái</TableCell>
-                        <TableCell>Content type</TableCell>
+                        <TableCell>Loại nội dung</TableCell>
                         <TableCell>Nguồn</TableCell>
                         <TableCell>Xác minh</TableCell>
                         <TableCell>Bằng chứng</TableCell>
@@ -2441,7 +2507,7 @@ function App() {
                     </TableHead>
                     <TableBody>
                       {visibleFileResults.length === 0 ? (
-                        <TableRow><TableCell colSpan={7} align="center">No matching discovery results.</TableCell></TableRow>
+                        <TableRow><TableCell colSpan={7} align="center">Không có kết quả tìm kiếm phù hợp.</TableCell></TableRow>
                       ) : visibleFileResults.map((item, index) => (
                         <TableRow key={`${item.method}-${item.url}-${index}`}>
                           <TableCell sx={{ maxWidth: 360, overflowWrap: 'anywhere' }}>{item.url}</TableCell>
@@ -2453,7 +2519,7 @@ function App() {
                           <TableCell>
                             {item.evidence?.length ? (
                               <Box component="details">
-                                <Box component="summary" sx={{ cursor: 'pointer' }}>View ({item.evidence.length})</Box>
+                                <Box component="summary" sx={{ cursor: 'pointer' }}>Xem ({item.evidence.length})</Box>
                                 {item.evidence.map((evidence, evidenceIndex) => (
                                   <Box key={`${evidence.source_url}-${evidenceIndex}`} sx={{ mt: 1, maxWidth: 360, overflowWrap: 'anywhere' }}>
                                     <Typography variant="caption" display="block">{evidence.source_url}</Typography>
@@ -2478,18 +2544,17 @@ function App() {
             <Card>
               <CardContent>
                 <Typography variant="h6" sx={{ mb: 1 }}>
-                  Discovered API Structure
+                  Cấu trúc API đã tìm thấy
                 </Typography>
 
                 <Typography color="text.secondary" sx={{ mb: 3 }}>
-                  Target: {target || 'No target selected'}
+                  Mục tiêu: {target || 'Chưa chọn mục tiêu'}
                 </Typography>
 
                 {apiMapResults.length === 0 ? (
                   <Typography color="text.secondary">
-                    No endpoint inventory is available yet. Run a scan first; dynamic
-                    JavaScript templates remain in discovery evidence until they resolve
-                    to a concrete path.
+                    Chưa có danh mục địa chỉ. Hãy chạy quét trước; các mẫu động trong
+                    JavaScript sẽ nằm trong bằng chứng tìm thấy cho đến khi có đường dẫn cụ thể.
                   </Typography>
                 ) : (
                   <>
@@ -2500,10 +2565,10 @@ function App() {
                         onChange={setApiMapCategory}
                       />
                       <Typography color="text.secondary" variant="body2">
-                        {filterDiscoveryResults(apiMapResults, 'actionable').length} actionable ·{' '}
-                        {filterDiscoveryResults(apiMapResults, 'not_found').length} not found ·{' '}
-                        {filterDiscoveryResults(apiMapResults, 'blocked').length} blocked ·{' '}
-                        {filterDiscoveryResults(apiMapResults, 'inconclusive').length} inconclusive
+                        {filterDiscoveryResults(apiMapResults, 'actionable').length} có thể kiểm tra ·{' '}
+                        {filterDiscoveryResults(apiMapResults, 'not_found').length} không tìm thấy ·{' '}
+                        {filterDiscoveryResults(apiMapResults, 'blocked').length} bị chặn ·{' '}
+                        {filterDiscoveryResults(apiMapResults, 'inconclusive').length} chưa đủ dữ liệu
                       </Typography>
                     </Box>
                     <ApiTreeNode
@@ -2513,11 +2578,11 @@ function App() {
                 )}
                 <Box component="details" sx={{ mt: 2 }}>
                   <Box component="summary" sx={{ cursor: 'pointer' }}>
-                    Excluded / Not Found ({notFoundDiscoveryResults.length})
+                    Loại bỏ / Không tìm thấy ({notFoundDiscoveryResults.length})
                   </Box>
                   <Typography color="text.secondary" variant="body2" sx={{ my: 1 }}>
-                    Original status, method, source, and discovery evidence are retained for audit.
-                    These records are excluded from the default API Map and security-testing input.
+                    Trạng thái, phương thức, nguồn và bằng chứng gốc được giữ lại để xem lại.
+                    Các bản ghi này không đưa vào sơ đồ API mặc định và dữ liệu kiểm tra bảo mật.
                   </Typography>
                   <DiscoveryResultsTable results={notFoundDiscoveryResults} />
                 </Box>
@@ -2541,7 +2606,7 @@ function App() {
                   '&:disabled': { cursor: 'not-allowed', opacity: 0.55 },
                 }}
               >
-                Download Report
+                Tải báo cáo
               </Box>
             </Box>
             {reportDownloadError && (
@@ -2552,11 +2617,11 @@ function App() {
             <Card>
               <CardContent>
                 <Typography color="text.secondary" variant="body2">
-                  Scans recorded during this session: {scanCount}
+                  Số lượt quét trong phiên này: {scanCount}
                 </Typography>
                 {scanCount === 0 ? (
                   <Typography color="text.secondary" sx={{ mt: 2 }}>
-                    No scan history yet. Run a scan from the Scan page first.
+                    Chưa có lượt quét nào. Hãy chạy quét ở mục Khám phá endpoint trước.
                   </Typography>
                 ) : (
                   <ReportOverview
@@ -2573,26 +2638,25 @@ function App() {
               <Card sx={{ mt: 2 }}>
                 <CardContent>
                   <Typography variant="h6" sx={{ mb: 1 }}>
-                    Other discovered origins ({unscannedOrigins.length})
+                    Các địa chỉ khác tìm thấy ({unscannedOrigins.length})
                   </Typography>
                   <Alert severity="info" sx={{ mb: 2 }}>
-                    These origins were found in discovery evidence but were not scanned
-                    because their hostname differs from the target. Select one only if
-                    you are authorized to test it. Starting a follow-up scan replaces
-                    the currently displayed report; the target input remains unchanged.
+                    Các địa chỉ này được tìm thấy nhưng chưa quét vì tên máy chủ khác với mục tiêu.
+                    Chỉ chọn địa chỉ bạn được phép kiểm tra. Lượt quét mới sẽ thay báo cáo hiện tại;
+                    mục tiêu đã nhập sẽ không đổi.
                   </Alert>
                   <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
                     <FormControl size="small" sx={{ minWidth: 280, flex: '1 1 280px' }}>
-                      <InputLabel id="followup-origin-label">Discovered origin</InputLabel>
+                      <InputLabel id="followup-origin-label">Địa chỉ tìm thấy</InputLabel>
                       <Select
                         labelId="followup-origin-label"
                         value={selectedUnscannedOrigin}
-                        label="Discovered origin"
+                        label="Địa chỉ tìm thấy"
                         onChange={(event) => setSelectedUnscannedOrigin(event.target.value)}
                         disabled={loading}
                       >
                         <MenuItem value="">
-                          <em>Select an origin</em>
+                          <em>Chọn địa chỉ</em>
                         </MenuItem>
                         {unscannedOrigins.map((origin) => (
                           <MenuItem key={origin} value={origin}>{origin}</MenuItem>
@@ -2615,7 +2679,7 @@ function App() {
                         cursor: loading || !selectedUnscannedOrigin ? 'default' : 'pointer',
                       }}
                     >
-                      {loading ? 'SCANNING...' : 'SCAN SELECTED ORIGIN'}
+                      {loading ? 'ĐANG QUÉT...' : 'QUÉT ĐỊA CHỈ ĐÃ CHỌN'}
                     </Box>
                   </Box>
                 </CardContent>
@@ -2645,35 +2709,35 @@ function App() {
 
                 <Box component="details" sx={{ mt: 4, borderTop: '1px solid #334155', pt: 2 }}>
                   <Box component="summary" sx={{ cursor: 'pointer', fontWeight: 700 }}>
-                    Technical diagnostics
+                    Chi tiết kỹ thuật
                   </Box>
                   <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
-                    Detailed scan output is available on request. Coverage limitations remain visible above.
+                    Phần này hiển thị thông tin kỹ thuật của lượt quét. Các giới hạn kiểm tra được nêu ở phần kết quả phía trên.
                   </Typography>
                   {fileDiscoveryError && (
                     <Alert severity="warning" sx={{ mt: 2 }}>
-                      File Discovery stage failed; API Discovery and remaining scan stages continued. {fileDiscoveryError}
+                      Bước tìm kiếm tệp gặp lỗi; các bước tìm API và kiểm tra còn lại vẫn tiếp tục. {fileDiscoveryError}
                     </Alert>
                   )}
                   {summary.discovery_errors?.api_discovery && (
                     <Alert severity="warning" sx={{ mt: 2 }}>
-                      API Discovery stage failed. {summary.discovery_errors.api_discovery}
+                      Bước tìm API gặp lỗi. {summary.discovery_errors.api_discovery}
                     </Alert>
                   )}
                   {summary.discovery_errors?.kiterunner_seed_discovery && (
                     <Alert severity="warning" sx={{ mt: 2 }}>
-                      Seeded API Discovery stage failed. {summary.discovery_errors.kiterunner_seed_discovery}
+                      Bước tìm API theo danh sách gợi ý gặp lỗi. {summary.discovery_errors.kiterunner_seed_discovery}
                     </Alert>
                   )}
 
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
-                      Discovery stages and command diagnostics
+                      Các bước tìm kiếm và thông tin chẩn đoán
                     </Box>
                     <DiscoveryProgress stages={scanStages} loading={loading} />
                     {scanStages.map((stage, index) => (
                       <Typography key={`${stage.stage}-${index}`} display="block" variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                        {stage.stage}: {stage.status}{stage.detail ? ` - ${stage.detail}` : ''}
+                        {localizeReportText(stage.stage)}: {localizeReportText(stage.status)}{stage.detail ? ` - ${localizeReportText(stage.detail)}` : ''}
                       </Typography>
                     ))}
                     <ExecutiveSummary summary={summary} />
@@ -2681,7 +2745,7 @@ function App() {
 
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
-                      Raw discovery evidence ({visibleScanDiscoveryResults.length})
+                      Dữ liệu tìm kiếm chi tiết ({visibleScanDiscoveryResults.length})
                     </Box>
                     <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', my: 2 }}>
                       <DiscoveryCategoryFilter
@@ -2694,11 +2758,11 @@ function App() {
                         <Select labelId="report-source-label" value={sourceFilter} label="Nguồn khám phá" onChange={(event) => setSourceFilter(event.target.value)}>
                           <MenuItem value="all">Tất cả nguồn</MenuItem>
                           <MenuItem value="kiterunner">Kiterunner</MenuItem>
-                          <MenuItem value="kiterunner_seeded">Kiterunner seed scan</MenuItem>
-                          <MenuItem value="wordlist">File Discovery</MenuItem>
+                          <MenuItem value="kiterunner_seeded">Kiterunner theo danh sách gợi ý</MenuItem>
+                          <MenuItem value="wordlist">Tìm kiếm tệp</MenuItem>
                           <MenuItem value="html">HTML</MenuItem>
                           <MenuItem value="javascript">JavaScript</MenuItem>
-                          <MenuItem value="gateway_verification">Gateway verification</MenuItem>
+                          <MenuItem value="gateway_verification">Xác minh cổng trung gian</MenuItem>
                         </Select>
                       </FormControl>
                       <FormControl size="small" sx={{ minWidth: 190 }}>
@@ -2719,50 +2783,50 @@ function App() {
 
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
-                      Excluded / not-found discovery records ({notFoundDiscoveryResults.length})
+                      Địa chỉ bị loại / không tìm thấy ({notFoundDiscoveryResults.length})
                     </Box>
                     <Typography color="text.secondary" variant="body2" sx={{ my: 1 }}>
-                      These discovered routes were not included in security testing.
+                      Các đường dẫn này không được đưa vào bước kiểm tra bảo mật.
                     </Typography>
                     <DiscoveryResultsTable results={notFoundDiscoveryResults} />
                   </Box>
 
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
-                      JWT discovery selection and budgets
+                      Lựa chọn và hạn mức kiểm tra JWT
                     </Box>
                     <Typography sx={{ mt: 1 }} variant="body2">
-                      JWT selection mode: {summary.jwt_selection_mode ?? 'not_confirmed'}
+                      Cách chọn JWT: {localizeReportText(summary.jwt_selection_mode ?? 'not_confirmed')}
                     </Typography>
                     {summary.jwt_selection_budgets?.map((budget, index) => (
                       <Typography key={`jwt-budget-${index}`} color="text.secondary" variant="body2">
-                        JWT selection budget ({budget.mode ?? 'unknown'}): {budget.used ?? '-'} of {budget.configured ?? 'not applicable'} group(s) used
-                        {budget.remaining != null ? ` · ${budget.remaining} remaining` : ''}
+                        Hạn mức chọn JWT ({localizeReportText(budget.mode ?? 'unknown')}): đã dùng {budget.used ?? '-'} / {budget.configured ?? 'không áp dụng'} nhóm
+                        {budget.remaining != null ? ` · còn ${budget.remaining}` : ''}
                       </Typography>
                     ))}
                   </Box>
 
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
-                      Skipped endpoints ({summary.skipped_endpoint_reasons?.length ?? 0})
+                      Địa chỉ bị bỏ qua ({summary.skipped_endpoint_reasons?.length ?? 0})
                     </Box>
                     {summary.skipped_endpoint_reasons?.map((endpoint, index) => (
                       <Typography key={`${endpoint.method}-${endpoint.path}-${index}`} color="text.secondary" variant="body2" sx={{ mt: 1 }}>
-                        {endpoint.method} {endpoint.path}: {endpoint.reason}
+                        {endpoint.method} {endpoint.path}: {localizeReportText(endpoint.reason)}
                       </Typography>
                     ))}
                   </Box>
 
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
-                      Endpoint test cases and evidence
+                      Các phép thử trên từng địa chỉ và bằng chứng
                     </Box>
                     <EndpointAssessments assessments={endpointAssessments} findings={findings} />
                   </Box>
 
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
-                      Rate-limit assessments ({rateLimitAssessments.length})
+                      Kết quả kiểm tra giới hạn số yêu cầu ({rateLimitAssessments.length})
                     </Box>
                     <RateLimitResults
                       assessments={rateLimitAssessments}
@@ -2772,7 +2836,7 @@ function App() {
 
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
-                      Passive and active BOLA diagnostics
+                      Chi tiết kiểm tra BOLA thụ động và chủ động
                     </Box>
                     <BolaCorrelationResults
                       assessments={bolaAssessments}
@@ -2784,7 +2848,7 @@ function App() {
 
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
-                      Gateway Bypass diagnostics
+                      Chi tiết kiểm tra truy cập qua cổng trung gian
                     </Box>
                     <GatewayBypassResults report={gatewayBypass} />
                   </Box>
@@ -2936,20 +3000,20 @@ function App() {
                 <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
                   <Box>
                     <Typography variant="body2" sx={{ mb: 0.5 }}>
-                      Wordlist mặc định
+                      Danh sách đường dẫn mặc định
                     </Typography>
                     <FormControl fullWidth size="small">
                       <Select
                         id="settings-wordlist"
                         value={selectedWordlist}
-                        inputProps={{ 'aria-label': 'Wordlist mặc định' }}
+                        inputProps={{ 'aria-label': 'Danh sách đường dẫn mặc định' }}
                         onChange={(event) => setSelectedWordlist(event.target.value)}
                         disabled={wordlistLoading || wordlists.length === 0}
                       >
                         {wordlists.map((wordlist) => (
                           <MenuItem key={wordlist.id} value={wordlist.id}>
-                            {wordlist.name} ({Number(wordlist.line_count ?? 0).toLocaleString()} paths)
-                            {wordlist.id === defaultWordlistFile ? ' (default)' : ''}
+                            {wordlist.name} ({Number(wordlist.line_count ?? 0).toLocaleString()} đường dẫn)
+                            {wordlist.id === defaultWordlistFile ? ' (mặc định)' : ''}
                           </MenuItem>
                         ))}
                       </Select>
@@ -3043,7 +3107,7 @@ function App() {
                       cursor: wordlistLoading ? 'default' : 'pointer',
                     }}
                   >
-                    {wordlistLoading ? 'Đang tải...' : 'Làm mới wordlist'}
+                    {wordlistLoading ? 'Đang tải...' : 'Làm mới danh sách'}
                   </Box>
                 </Box>
                 {wordlistError && (

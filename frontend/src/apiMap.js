@@ -93,7 +93,7 @@ function getApiMapOrigin(endpoint) {
       continue
     }
   }
-  return 'Unresolved origin'
+  return 'Tên máy chủ chưa xác định'
 }
 
 export function buildApiTree(results = [], category = 'actionable') {

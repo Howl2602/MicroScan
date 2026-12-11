@@ -6,7 +6,7 @@ const sections = [
   ['bola', 'BOLA'],
   ['rate-limiting', 'Giới hạn tốc độ'],
   ['gateway-bypass', 'Gateway Bypass'],
-  ['settings-guide', 'Hướng dẫn Settings'],
+  ['settings-guide', 'Hướng dẫn cài đặt'],
   ['reading-results', 'Cách đọc kết quả'],
   ['glossary', 'Thuật ngữ'],
   ['references', 'Tài liệu tham khảo'],
@@ -14,7 +14,7 @@ const sections = [
 
 const glossaryGroups = [
   {
-    title: 'API and architecture',
+    title: 'API và kiến trúc',
     terms: [
       ['API', 'Giao diện lập trình ứng dụng', 'Quy tắc để các phần mềm trao đổi dữ liệu và yêu cầu.', 'Ứng dụng gọi API để lấy danh sách đơn hàng.'],
       ['Endpoint', 'Điểm cuối API', 'Địa chỉ và phương thức mà client dùng để gọi một chức năng.', 'GET /api/orders là ví dụ minh họa.'],
@@ -31,7 +31,7 @@ const glossaryGroups = [
     ],
   },
   {
-    title: 'Identity and access',
+    title: 'Danh tính và quyền truy cập',
     terms: [
       ['Authentication', 'Xác thực', 'Kiểm tra danh tính của người dùng hoặc dịch vụ.'],
       ['Authorization', 'Phân quyền', 'Kiểm tra danh tính đã xác thực có được phép thực hiện hành động cụ thể hay không.'],
@@ -47,7 +47,7 @@ const glossaryGroups = [
     ],
   },
   {
-    title: 'Vulnerability and request controls',
+    title: 'Lỗ hổng và kiểm soát request',
     terms: [
       ['BOLA', 'Lỗi phân quyền cấp đối tượng', 'Người dùng đã xác thực truy cập được một đối tượng không thuộc quyền của mình.'],
       ['IDOR', 'Tham chiếu đối tượng trực tiếp không an toàn', 'Lỗi truy cập đối tượng qua một mã tham chiếu mà server không kiểm tra quyền phù hợp; thường liên quan BOLA.'],
@@ -64,7 +64,7 @@ const glossaryGroups = [
     ],
   },
   {
-    title: 'Findings and coverage',
+    title: 'Kết quả và phạm vi',
     terms: [
       ['Finding', 'Phát hiện', 'Kết quả của phép thử có bằng chứng về vấn đề bảo mật; hãy đọc trạng thái và bằng chứng kèm theo.'],
       ['Evidence', 'Bằng chứng', 'Request, response hoặc dữ liệu quan sát hỗ trợ kết luận của một phép thử.'],
@@ -140,9 +140,9 @@ export default function IntroductionPage() {
   return (
     <Box sx={{ maxWidth: 1200, mx: 'auto', pb: 4 }}>
       <Box sx={{ mb: 3 }}>
-        <Chip label="MICROSCAN GUIDE" color="primary" variant="outlined" size="small" sx={{ mb: 1.5 }} />
+        <Chip label="HƯỚNG DẪN MICROSCAN" color="primary" variant="outlined" size="small" sx={{ mb: 1.5 }} />
         <Typography variant="h4" component="h1" sx={{ fontWeight: 700, mb: 1 }}>
-          Introduction
+          Giới thiệu
         </Typography>
         <Typography color="text.secondary">
           Hướng dẫn đọc các khái niệm bảo mật API, phạm vi kiểm thử và bằng chứng trong báo cáo MicroScan.
@@ -150,7 +150,7 @@ export default function IntroductionPage() {
         </Typography>
       </Box>
 
-      <Card component="nav" aria-label="Mục lục Introduction" sx={{ mb: 3 }}>
+      <Card component="nav" aria-label="Mục lục hướng dẫn" sx={{ mb: 3 }}>
         <CardContent>
           <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5 }}>Mục lục</Typography>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
@@ -163,7 +163,7 @@ export default function IntroductionPage() {
         </CardContent>
       </Card>
 
-      <SectionCard id="api-security" title="A. Tổng quan về API Security">
+      <SectionCard id="api-security" title="A. Tổng quan về bảo mật API">
         <Typography color="text.secondary" sx={{ mb: 1.5 }}>
           API (Application Programming Interface) là giao diện để ứng dụng trao đổi dữ liệu và yêu cầu.
           Trong kiến trúc microservices, các dịch vụ thường gọi API của nhau để phối hợp một luồng nghiệp vụ.
@@ -177,9 +177,9 @@ export default function IntroductionPage() {
         ]} />
       </SectionCard>
 
-      <SectionCard id="authentication-jwt" title="B. Broken Authentication / JWT">
+      <SectionCard id="authentication-jwt" title="B. Xác thực bị lỗi / JWT">
         <Typography color="text.secondary" sx={{ mb: 1.5 }}>
-          Broken Authentication là lỗi triển khai xác minh danh tính hoặc quản lý thông tin xác thực.
+          Xác thực bị lỗi là lỗi trong cách hệ thống kiểm tra danh tính hoặc quản lý thông tin xác thực.
           Hậu quả có thể là truy cập trái phép hoặc chiếm dụng phiên. JWT (JSON Web Token) thường gồm
           Header (kiểu token/thuật toán), Payload (các claim) và Signature (chữ ký xác minh tính toàn vẹn).
           JWT không mặc định được mã hóa; payload thường có thể đọc được, nên không đặt bí mật vào đó.
@@ -196,7 +196,7 @@ export default function IntroductionPage() {
         </Typography>
       </SectionCard>
 
-      <SectionCard id="bola" title="C. BOLA - Broken Object Level Authorization">
+      <SectionCard id="bola" title="C. BOLA - Phân quyền cấp đối tượng bị lỗi">
         <Typography color="text.secondary" sx={{ mb: 1.5 }}>
           BOLA xảy ra khi người dùng đã xác thực có thể truy cập một đối tượng mà họ không có quyền.
           Nếu backend chỉ kiểm tra danh tính mà không kiểm tra quyền trên đối tượng được yêu cầu,
@@ -215,7 +215,7 @@ export default function IntroductionPage() {
         </Typography>
       </SectionCard>
 
-      <SectionCard id="rate-limiting" title="D. Rate Limiting / Unrestricted Resource Consumption">
+      <SectionCard id="rate-limiting" title="D. Giới hạn tốc độ / Sử dụng tài nguyên không giới hạn">
         <Typography color="text.secondary" sx={{ mb: 1.5 }}>
           Rate limiting giới hạn số request trong một khoảng thời gian để bảo vệ tính sẵn sàng và tài nguyên.
           Request rate là tốc độ gửi request; rate limit là ngưỡng cho phép; throttling là điều tiết hoặc từ chối
@@ -249,40 +249,40 @@ export default function IntroductionPage() {
         </Typography>
       </SectionCard>
 
-      <SectionCard id="settings-guide" title="G. Hướng dẫn Settings">
+      <SectionCard id="settings-guide" title="G. Hướng dẫn cài đặt">
         <Typography color="text.secondary" sx={{ mb: 1.5 }}>
-          Các cài đặt Settings giúp kiểm soát mức độ bao phủ và số lượng request của từng module.
+          Các cài đặt giúp kiểm soát mức độ bao phủ và số request của từng module.
           Các giá trị này là giới hạn quét, không thay đổi phạm vi được phép hoặc làm cho mục tiêu an toàn hơn.
         </Typography>
         <BulletList items={[
-          'JWT / Authentication: JWT endpoint budget giới hạn số nhóm endpoint được ưu tiên trong Standard Scan. Endpoint allowlist có thể giới hạn thử nghiệm theo phương thức và đường dẫn chính xác. Full Scan không bị giới hạn bởi budget này.',
-          'BOLA: active request budget giới hạn số request bổ sung dùng để kiểm tra quan hệ đối tượng. Kết quả thụ động chỉ là tương quan bằng chứng, chưa tự chứng minh lỗ hổng.',
-          'Rate Limit: maximum requests per scan giới hạn tổng burst và baseline request gửi đến các endpoint đủ điều kiện. Việc không gặp HTTP 429 trong giới hạn thử nghiệm không chứng minh hệ thống không có giới hạn.',
-          'Gateway Bypass: khoảng cổng chỉ áp dụng cho Quét tiêu chuẩn. Quét đầy đủ quét cổng 1-65.535. Hãy chọn khoảng nhỏ, đặt trong phạm vi được phép và hiểu rằng quét nhiều cổng có thể làm scan lâu hơn.',
-          'API Discovery: File Discovery giới hạn số đường dẫn trong wordlist và số request/lưu lượng; Kiterunner mặc định quét 200 route và có thể giới hạn theo số route trong wordlist đang chọn. Khi target loopback có API origin khác được tìm thấy, origin target được quét bằng route tích hợp sẵn của Kiterunner; wordlist Settings vẫn được dùng cho API origin. Thêm hoặc sửa file .txt trong discovery/wordlist rồi nhấn Refresh wordlists.',
-          'Chỉ quét mục tiêu mà tổ chức đã cấp phép. Settings không thay đổi authorized scope hoặc quyền kiểm thử.',
+          'JWT / Xác thực: ngân sách endpoint JWT giới hạn số nhóm endpoint được ưu tiên khi quét tiêu chuẩn. Danh sách cho phép có thể giới hạn theo phương thức và đường dẫn. Quét đầy đủ không dùng ngưỡng này.',
+          'BOLA: ngân sách request bổ sung giới hạn số request dùng để xem quan hệ đối tượng. Kết quả thụ động chỉ là dấu hiệu, chưa phải lỗ hổng.',
+          'Giới hạn số yêu cầu: số request tối đa mỗi lượt quét giới hạn tổng request burst và baseline gửi đến endpoint đủ điều kiện. Không thấy HTTP 429 trong giới hạn thử nghiệm không chứng minh hệ thống không có giới hạn.',
+          'Kiểm tra truy cập qua cổng trung gian: khoảng cổng chỉ dùng cho quét tiêu chuẩn. Quét đầy đủ quét cổng 1-65.535. Chọn khoảng nhỏ, chỉ trong phạm vi được phép; quét nhiều cổng sẽ lâu hơn.',
+          'Tìm API: File Discovery giới hạn số đường dẫn trong danh sách và số request/lưu lượng. Kiterunner mặc định quét 200 route và có thể giới hạn theo danh sách đang chọn. Khi mục tiêu nội bộ tìm thấy API origin khác, origin mục tiêu dùng route tích hợp sẵn của Kiterunner; danh sách cài đặt vẫn dùng cho API origin. Thêm hoặc sửa file .txt trong discovery/wordlist rồi nhấn Làm mới danh sách.',
+          'Chỉ quét mục tiêu mà tổ chức đã cấp phép. Cài đặt không thay đổi phạm vi được phép.',
         ]} />
       </SectionCard>
 
-      <SectionCard id="reading-results" title="F. How to Read Results - Cách đọc kết quả MicroScan">
+      <SectionCard id="reading-results" title="F. Cách đọc kết quả MicroScan">
         <Typography color="text.secondary" sx={{ mb: 1.5 }}>
-          Báo cáo MicroScan phân biệt số endpoint discovered, eligible, selected và actually tested; endpoint discovery
-          cũng hiển thị verification status, còn inventory scan có thể ghi security_status là tested hoặc skipped.
+          Báo cáo tách riêng địa chỉ được tìm thấy, đủ điều kiện, được chọn và đã kiểm tra.
+          Bước tìm địa chỉ cũng có trạng thái xác minh; danh mục có thể ghi trạng thái bảo mật là đã kiểm tra hoặc bị bỏ qua.
         </Typography>
         <BulletList items={[
-          'Discovered: được ghi nhận trong inventory; endpoint được phát hiện không đồng nghĩa endpoint có lỗ hổng.',
-          'Eligible: phù hợp với tiêu chí của phép thử và phạm vi hiện tại. Eligible chưa có nghĩa đã được chọn hoặc đã gửi request.',
-          'Selected: được đưa vào lựa chọn thực thi. Có thể bị giới hạn bởi lựa chọn nhóm/endpoint hoặc chính sách scan; selected không tự chứng minh request đã chạy.',
-          'Tested / actually tested: báo cáo dùng bộ đếm endpoint đã thực sự được kiểm thử. Xem thêm test_cases_attempted, test_cases_completed, skipped_tests, inconclusive_tests, error_tests và trạng thái từng test case để đánh giá độ bao phủ.',
-          'Finding: kết quả có trạng thái và bằng chứng riêng; báo cáo phân biệt confirmed và potential. Endpoint được phát hiện hay được chọn không tự trở thành finding.',
-          'Endpoint có thể chưa được thử do ngoài phạm vi, route động chưa giải quyết được, thiếu điều kiện kiểm thử, không phù hợp tiêu chí, giới hạn lựa chọn hoặc phép thử bị bỏ qua theo chính sách an toàn.',
+          'Được tìm thấy: địa chỉ đã ghi nhận trong danh mục; việc tìm thấy không đồng nghĩa có lỗ hổng.',
+          'Đủ điều kiện: địa chỉ phù hợp với tiêu chí của phép thử và phạm vi hiện tại. Đủ điều kiện chưa có nghĩa đã được chọn hoặc đã gửi request.',
+          'Được chọn: địa chỉ đã đưa vào danh sách chạy. Có thể bị giới hạn theo nhóm, endpoint hoặc chính sách quét; được chọn không tự chứng minh request đã chạy.',
+          'Đã kiểm tra: có phép thử thực sự đã chạy. Hãy xem số phép thử hoàn tất, bị bỏ qua, chưa đủ dữ liệu, gặp lỗi và trạng thái từng phép thử để đánh giá phạm vi.',
+          'Kết quả: mỗi kết quả có trạng thái và bằng chứng riêng. Báo cáo phân biệt đã xác nhận và cần xem lại. Endpoint được tìm thấy hoặc được chọn không tự trở thành kết quả.',
+          'Endpoint có thể chưa được thử vì ngoài phạm vi, route động chưa giải quyết, thiếu điều kiện, không phù hợp tiêu chí, bị giới hạn lựa chọn hoặc bị bỏ qua theo chính sách an toàn.',
           'HTTP 401/403 không tự chứng minh endpoint an toàn hoặc không tồn tại. Chúng chỉ là phản hồi cần được hiểu cùng ngữ cảnh và bằng chứng.',
-          'Inconclusive nghĩa là chưa đủ bằng chứng để kết luận. Skipped nghĩa là phép thử chưa được thực hiện, không phải endpoint an toàn.',
-          'Kết luận scan chỉ phản ánh phép thử thực sự đã thực hiện và bằng chứng thu được. “Không phát hiện” trong tested scope không chứng minh toàn bộ hệ thống an toàn.',
+          'Chưa đủ dữ liệu nghĩa là chưa đủ bằng chứng để kết luận. Bị bỏ qua nghĩa là phép thử chưa chạy, không phải endpoint an toàn.',
+          'Kết luận chỉ dựa trên phép thử đã chạy và bằng chứng thu được. Không phát hiện trong phần đã kiểm tra không chứng minh toàn bộ hệ thống an toàn.',
         ]} />
       </SectionCard>
 
-      <SectionCard id="glossary" title="Glossary - Thuật ngữ bảo mật">
+      <SectionCard id="glossary" title="Thuật ngữ bảo mật">
         <Typography color="text.secondary" sx={{ mb: 2 }}>
           Các định nghĩa dưới đây giải thích thuật ngữ chung; trạng thái và phạm vi cụ thể cần được đọc theo dữ liệu của từng báo cáo.
         </Typography>
@@ -294,7 +294,7 @@ export default function IntroductionPage() {
             <Box sx={{ overflowX: 'auto' }}>
               <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse', minWidth: 560, '& th, & td': { textAlign: 'left', verticalAlign: 'top', borderBottom: '1px solid', borderColor: 'divider', p: 1 } }}>
                 <thead>
-                  <tr><th>English term</th><th>Nghĩa tiếng Việt</th><th>Giải thích / ví dụ</th></tr>
+                  <tr><th>Thuật ngữ tiếng Anh</th><th>Nghĩa tiếng Việt</th><th>Giải thích / ví dụ</th></tr>
                 </thead>
                 <tbody>
                   {group.terms.map(([term, translation, description, example]) => (
