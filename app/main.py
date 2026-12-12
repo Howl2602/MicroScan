@@ -726,10 +726,7 @@ def _api_candidate_security_target(
             origin in authorized
             and path
             and path != "/"
-            and (
-                record.get("is_api_endpoint") is True
-                or re.match(r"^/api(?:/|$)", path, re.IGNORECASE)
-            )
+            and _has_api_discovery_evidence(record)
         ):
             return origin
     return primary_target
@@ -811,10 +808,7 @@ def _jwt_inventory_candidates(
             or re.search(r"\{[^/}]+\}|(?<![\w]):[A-Za-z_$][\w$]*(?=/|$)", path)
         ):
             reason = "Unresolved dynamic template cannot be sent as a literal request."
-        if reason is None and not (
-            record.get("is_api_endpoint") is True
-            or re.match(r"^/api(?:/|$)", path, re.IGNORECASE)
-        ):
+        if reason is None and not _has_api_discovery_evidence(record):
             reason = "Discovery record is not classified as an API route."
         status_code = _endpoint_status(record)
         if reason is None and status_code == 405:
@@ -941,10 +935,7 @@ def _jwt_discovery_inventory(discovery_inventory, security_target, authorized_or
             or origin != target_origin
             or not path
             or path == "/"
-            or not (
-                record.get("is_api_endpoint") is True
-                or re.match(r"^/api(?:/|$)", path, re.IGNORECASE)
-            )
+            or not _has_api_discovery_evidence(record)
         ):
             continue
         records.append(
@@ -1002,6 +993,46 @@ def _endpoint_content_type(endpoint):
         if isinstance(candidate, str) and candidate.strip():
             return candidate.split(";", 1)[0].strip().lower()
     return None
+
+
+def _has_api_discovery_evidence(record):
+    classification = str(record.get("classification") or "").strip().lower()
+    if (
+        record.get("is_api_endpoint") is True
+        or classification in {"api_endpoint", "api endpoint"}
+    ):
+        return True
+
+    sources = record.get("sources")
+    sources = (
+        {source for source in sources if isinstance(source, str)}
+        if isinstance(sources, list)
+        else set()
+    )
+    if sources & {"kiterunner", "kiterunner_seeded"}:
+        return True
+
+    if "javascript" not in sources:
+        return False
+    if (
+        isinstance(record.get("request_body_fields"), list)
+        and record.get("request_body_fields")
+        and record.get("request_content_type_evidence")
+    ):
+        return True
+
+    content_type = _endpoint_content_type(record)
+    return bool(
+        record.get("verification_status") == "verified"
+        and content_type
+        and (
+            content_type == "application/json"
+            or content_type == "application/problem+json"
+            or content_type.endswith("+json")
+            or content_type in {"application/xml", "text/xml"}
+            or content_type.endswith("+xml")
+        )
+    )
 
 
 def _discovery_observation(endpoint, source, url, method):
@@ -1771,9 +1802,13 @@ async def _run_scan_pipeline(
     kiterunner_results, kiterunner_error = await run_input_api_discovery()
     file_result, file_error = await file_discovery_task
 
-    same_host_origins = sorted(
-        _discovered_same_host_origins(file_result, normalized_target)
-        - set(authorized_origins)
+    same_host_origins = (
+        sorted(
+            _discovered_same_host_origins(file_result, normalized_target)
+            - set(authorized_origins)
+        )
+        if Signin.is_loopback_target(normalized_target)
+        else []
     )
     authorized_origins.extend(same_host_origins)
     if same_host_origins:
@@ -2003,9 +2038,13 @@ async def _run_scan_pipeline(
                     progress_callback=emit,
                 )
                 _merge_file_discovery_results(file_result, origin_files)
-                newly_authorized_origins = sorted(
-                    _discovered_same_host_origins(file_result, normalized_target)
-                    - set(authorized_origins)
+                newly_authorized_origins = (
+                    sorted(
+                        _discovered_same_host_origins(file_result, normalized_target)
+                        - set(authorized_origins)
+                    )
+                    if Signin.is_loopback_target(normalized_target)
+                    else []
                 )
                 authorized_origins.extend(newly_authorized_origins)
                 await emit(

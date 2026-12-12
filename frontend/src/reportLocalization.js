@@ -1,9 +1,11 @@
 const reportTranslations = {
   confirmed: 'Đã xác nhận',
-  potential: 'Cần kiểm tra lại',
+  potential: 'Endpoint cần xác minh',
   inconclusive: 'Chưa đủ thông tin',
   not_tested: 'Chưa kiểm tra',
   tested: 'Đã kiểm tra',
+  complete: 'Đã kiểm tra đầy đủ',
+  partial: 'Kiểm tra một phần',
   'Partially tested': 'Đã kiểm tra một phần',
   'Not tested': 'Chưa kiểm tra',
   protected: 'Đã được bảo vệ',
@@ -18,6 +20,9 @@ const reportTranslations = {
   blocked: 'Bị chặn',
   not_found: 'Không tìm thấy',
   not_confirmed: 'Chưa xác nhận',
+  not_attempted: 'Chưa thực hiện',
+  not_run: 'Chưa chạy',
+  not_implemented: 'Chưa triển khai',
   unknown: 'Chưa rõ',
   UNKNOWN: 'Không rõ',
   unavailable: 'Không có',
@@ -33,6 +38,9 @@ const reportTranslations = {
   not_selected: 'Chưa chọn',
   sent: 'Đã gửi',
   not_sent: 'Chưa gửi',
+  request_sent: 'Đã gửi yêu cầu',
+  request_timeout: 'Yêu cầu hết thời gian chờ',
+  request_error: 'Yêu cầu gặp lỗi',
   not_applicable: 'Không áp dụng',
   without_token: 'Không có Token',
   invalid_token: 'Token không hợp lệ',
@@ -52,7 +60,7 @@ const reportTranslations = {
   wordlist: 'Danh sách đường dẫn',
   'Discovery only': 'Chỉ tìm kiếm Endpoint',
   'No target selected': 'Chưa chọn mục tiêu',
-  'Other security finding': 'Vấn đề bảo mật khác',
+  'Other security finding': 'Other security finding',
   'Active BOLA requests': 'Yêu cầu kiểm tra BOLA chủ động',
   'not_vulnerable_in_test': 'Không phát hiện vấn đề trong phép thử',
   'not_detected_in_this_test': 'Không phát hiện vấn đề trong phép thử',
@@ -89,7 +97,7 @@ const reportTranslations = {
   'unknown content type': 'Không rõ loại nội dung',
   'No response': 'Không có phản hồi',
   Confirmed: 'Đã xác nhận',
-  Potential: 'Cần kiểm tra lại',
+  Potential: 'Endpoint cần xác minh',
   Inconclusive: 'Chưa đủ thông tin',
   'Not detected in this test': 'Chưa phát hiện trong lần kiểm tra này',
   'Not implemented': 'Chưa được triển khai',
@@ -97,9 +105,65 @@ const reportTranslations = {
   'No reason reported.': 'Chưa có lý do.',
   'Untested / skipped': 'Chưa kiểm tra / bị bỏ qua',
   'Not reported.': 'Chưa có thông tin.',
+  critical: 'nghiêm trọng',
+  high: 'cao',
+  medium: 'trung bình',
+  low: 'thấp',
   'Request scope not reported.': 'Chưa có thông tin về phạm vi yêu cầu.',
   'No eligible discovered GET endpoints were tested for rate limiting.':
     'Không có Endpoint GET phù hợp được kiểm tra giới hạn số yêu cầu.',
+  'The endpoint returned HTTP 429, indicating throttling in the tested burst.':
+    'Endpoint trả HTTP 429, cho thấy yêu cầu bị giới hạn trong đợt đã kiểm tra.',
+  'The complete bounded burst returned HTTP 401 to every probe. No throttling response was observed for unauthenticated requests; authenticated rate-limit behavior remains untested.':
+    'Toàn bộ đợt yêu cầu có giới hạn đều nhận HTTP 401. Không quan sát thấy phản hồi giới hạn đối với yêu cầu chưa xác thực; hành vi giới hạn khi đã xác thực chưa được kiểm tra.',
+  'The complete authenticated burst returned HTTP 401 to every probe; the supplied session was not accepted, so rate limiting could not be assessed for this endpoint.':
+    'Toàn bộ đợt yêu cầu đã xác thực đều nhận HTTP 401; phiên được cung cấp không được chấp nhận nên chưa thể đánh giá giới hạn số yêu cầu của Endpoint.',
+  'The endpoint denied the probe with HTTP 401/403 before the complete burst; no rate-limit conclusion is supported.':
+    'Endpoint từ chối yêu cầu bằng HTTP 401/403 trước khi hoàn tất đợt kiểm tra; chưa đủ cơ sở kết luận về giới hạn số yêu cầu.',
+  'One or more probes failed or timed out.':
+    'Một hoặc nhiều yêu cầu kiểm tra gặp lỗi hoặc hết thời gian chờ.',
+  'Rate-limit headers were observed, but the tested burst did not trigger a throttling response.':
+    'Đã quan sát Header giới hạn số yêu cầu, nhưng đợt kiểm tra chưa kích hoạt phản hồi điều tiết.',
+  'The response pattern was not sufficient to classify rate-limit behavior.':
+    'Mẫu phản hồi chưa đủ để phân loại hành vi giới hạn số yêu cầu.',
+  'The per-scan rate-limit request budget or cancellation stopped the endpoint test before the complete baseline and burst.':
+    'Ngân sách yêu cầu kiểm tra giới hạn của lượt quét hoặc thao tác dừng đã kết thúc phép thử Endpoint trước khi hoàn tất Baseline và đợt yêu cầu.',
+  'HTTP request failed.': 'Yêu cầu HTTP gặp lỗi.',
+  'HTTP client could not complete the test.':
+    'HTTP client không thể hoàn tất phép thử.',
+  'Active Gateway and service checks require the exact target origin or an explicitly authorized origin on the same hostname.':
+    'Kiểm tra chủ động API Gateway và dịch vụ yêu cầu đúng origin mục tiêu hoặc origin cùng hostname đã được cho phép rõ ràng.',
+  'Discovery did not verify this endpoint as a found route.':
+    'Discovery chưa xác minh Endpoint này là một route đã tìm thấy.',
+  'Only static discovered GET endpoints can be checked.':
+    'Chỉ có thể kiểm tra các Endpoint GET tĩnh được Discovery tìm thấy.',
+  'Discovery did not provide local Gateway origins to compare.':
+    'Discovery không cung cấp origin API Gateway nội bộ để so sánh.',
+  'Standard Scan omits repeated resource-ID variants; Full Scan includes them.':
+    'Standard Scan bỏ qua các biến thể lặp lại của ID tài nguyên; Full Scan có bao gồm các biến thể này.',
+  'No eligible static GET endpoints were found in Discovery.':
+    'Discovery không tìm thấy Endpoint GET tĩnh phù hợp.',
+  'The port appears in the input URL or a discovered Gateway origin and is excluded from service candidates.':
+    'Cổng này có trong URL đầu vào hoặc origin API Gateway đã tìm thấy nên bị loại khỏi danh sách ứng viên dịch vụ.',
+  'The local hostname could not be resolved; its ports were not checked.':
+    'Không thể phân giải hostname nội bộ; các cổng của hostname này chưa được kiểm tra.',
+  'No HTTP-listening ports were found in the selected local port range after excluding Gateway ports.':
+    'Không tìm thấy cổng lắng nghe HTTP trong dải cổng nội bộ đã chọn sau khi loại trừ các cổng API Gateway.',
+  'This candidate port did not return an HTTP/API response for the discovered endpoints or their repeated route prefixes.':
+    'Cổng ứng viên này không trả phản hồi HTTP/API cho các Endpoint đã tìm thấy hoặc tiền tố route lặp lại của chúng.',
+  'A service origin was verified, but no eligible discovered endpoints remained for Gateway/direct comparison.':
+    'Đã xác minh origin dịch vụ nhưng không còn Endpoint phù hợp được Discovery tìm thấy để so sánh qua API Gateway và truy cập trực tiếp.',
+  'No non-Gateway port returned an HTTP/API response for the discovered endpoints or their repeated route prefixes.':
+    'Không có cổng ngoài API Gateway nào trả phản hồi HTTP/API cho các Endpoint đã tìm thấy hoặc tiền tố route lặp lại của chúng.',
+  'Gateway response was unavailable.': 'Không có phản hồi từ API Gateway.',
+  'Direct service response was unavailable.':
+    'Không có phản hồi từ dịch vụ trực tiếp.',
+  'The direct response did not identify an HTTP/API service.':
+    'Phản hồi trực tiếp không xác định được dịch vụ HTTP/API.',
+  'The direct service also enforced an access-denial response.':
+    'Dịch vụ trực tiếp cũng trả phản hồi từ chối truy cập.',
+  'The observed responses did not establish a Gateway-only access control.':
+    'Các phản hồi quan sát được chưa chứng minh cơ chế kiểm soát truy cập chỉ có tại API Gateway.',
   'No endpoint assessments are available for this scan.':
     'Lượt quét này chưa có kết quả kiểm tra Endpoint.',
   'No test cases recorded.': 'Chưa ghi nhận trường hợp kiểm tra nào.',
@@ -263,21 +327,25 @@ const reportTranslations = {
   'Gateway Bypass did not run.': 'Không chạy bước kiểm tra API Gateway.',
   'No vulnerabilities were detected in the tested scope.':
     'Chưa phát hiện lỗ hổng trong phạm vi đã kiểm tra.',
-  'Protected data returned for an expired-token probe':
-    'Dữ liệu được bảo vệ đã được trả về khi kiểm tra Token hết hạn',
-  'Potential authorization weakness': 'Khả năng có điểm yếu trong phân quyền',
-  'Authorization issue': 'Vấn đề phân quyền',
+  'Potential authorization weakness': 'Potential authorization weakness',
+  'Authorization issue': 'Authorization issue',
   'Missing JWT': 'Missing JWT',
   'Invalid JWT signature accepted': 'Invalid JWT signature accepted',
-  'Unauthenticated access to a resource': 'Missing JWT',
+  'Unauthenticated access to a resource': 'Unauthenticated access to a resource',
   'Protected data returned for an invalid-token probe':
-    'Invalid JWT signature accepted',
-  'Invalid JWT accepted': 'Đã chấp nhận Token JWT không hợp lệ',
-  'Expired JWT accepted': 'Đã chấp nhận Token JWT hết hạn',
+    'Protected data returned for an invalid-token probe',
+  'Invalid JWT accepted': 'Invalid JWT accepted',
+  'Expired JWT accepted': 'Expired JWT accepted',
   'Confirmed Broken Object Level Authorization (BOLA)':
     'Confirmed Broken Object Level Authorization (BOLA)',
   'Potential unauthorized object access':
-    'Có thể truy cập trái phép vào đối tượng',
+    'Potential Broken Object Level Authorization (BOLA)',
+  'Protected data returned for an expired-token probe':
+    'Protected data returned for an expired-token probe',
+  'Potential missing rate limit in tested burst':
+    'Potential missing rate limit in tested burst',
+  'Potential direct backend access bypasses Gateway control':
+    'Potential direct backend access bypasses Gateway control',
   "Review the endpoint's authorization policy.":
     'Rà soát chính sách phân quyền của Endpoint.',
   'Review and enforce the intended authorization policy.':
@@ -336,28 +404,80 @@ const reportTranslations = {
     'MicroScan hiện chưa triển khai kiểm tra Token hết hạn.',
   'An authenticated request returned data for an identifier outside the captured collection baseline; verify object-level authorization.':
     'Yêu cầu đã xác thực trả về dữ liệu của mã định danh nằm ngoài Baseline đã thu thập; hãy kiểm tra phân quyền ở cấp đối tượng.',
-  'An authenticated request for an identifier absent from the observed collection baseline returned a JSON resource object whose owner field differs from the consistent owner identity in the authenticated collection baseline.':
-    'Yêu cầu đã xác thực trả về đối tượng JSON cho mã định danh không có trong Baseline đã quan sát; trường chủ sở hữu của đối tượng khác với danh tính chủ sở hữu nhất quán trong Baseline đã xác thực.',
+  'An authenticated request returned data for an identifier outside the captured collection baseline, and an observed owner-like field differed from that baseline. These observations do not establish authorization policy or actual resource ownership.':
+    'Yêu cầu đã xác thực trả về dữ liệu của mã định danh nằm ngoài Baseline đã thu thập, đồng thời trường có vẻ liên quan đến chủ sở hữu khác với Baseline. Những quan sát này không xác lập chính sách phân quyền hoặc quyền sở hữu tài nguyên thực tế.',
+  'An authenticated request returned data for an identifier outside the captured collection baseline, and an observed owner-like field differed from that baseline. This is a signal to verify object-level authorization, not evidence that authentication failed or that access was unauthorized; the applicable policy, ownership, and sharing permissions remain unverified.':
+    'Yêu cầu đã xác thực trả về dữ liệu của mã định danh nằm ngoài Baseline đã thu thập, đồng thời trường có vẻ liên quan đến chủ sở hữu khác với Baseline. Đây là dấu hiệu cần xác minh phân quyền ở cấp đối tượng, không phải bằng chứng lỗi xác thực hoặc truy cập trái phép; chính sách áp dụng, quyền sở hữu và quyền chia sẻ vẫn chưa được xác minh.',
+  'An authenticated request for an identifier absent from the observed collection baseline returned a JSON resource object with an observed owner-like field that differs from the authenticated collection baseline. This is potential evidence only; the field comparison and baseline do not establish authorization policy or actual resource ownership.':
+    'Yêu cầu đã xác thực trả về đối tượng JSON cho mã định danh không có trong Baseline đã quan sát, kèm trường có vẻ liên quan đến chủ sở hữu khác với Baseline xác thực. Đây chỉ là bằng chứng tiềm năng; việc so sánh trường và Baseline không xác lập chính sách phân quyền hoặc quyền sở hữu thực tế.',
   'An authenticated request for an identifier absent from the observed collection baseline returned a JSON resource object. This is potential evidence only; authorization policy and resource ownership were not established.':
     'Yêu cầu đã xác thực trả về đối tượng JSON cho mã định danh không có trong Baseline đã quan sát. Đây chỉ là dấu hiệu cần xem lại; chính sách phân quyền và quyền sở hữu tài nguyên chưa được xác định.',
   'Authenticated GET for an observed identifier outside the captured collection baseline.':
     'Gửi GET đã xác thực cho mã định danh được quan sát nhưng nằm ngoài Baseline đã thu thập.',
-  'Verify the intended access policy and enforce object-level authorization for every resource request.':
-    'Xác nhận chính sách truy cập dự kiến và thực thi phân quyền ở cấp đối tượng cho mọi yêu cầu tài nguyên.',
+  'Authenticated BOLA evidence uses GET endpoints only.':
+    'Bằng chứng BOLA đã xác thực chỉ sử dụng Endpoint GET.',
+  'Authenticated endpoint request timed out.':
+    'Yêu cầu đã xác thực đến Endpoint hết thời gian chờ.',
+  'Authenticated endpoint request failed to reach the configured target.':
+    'Yêu cầu đã xác thực đến Endpoint không kết nối được mục tiêu đã cấu hình.',
+  'Authenticated session was used for the discovered GET endpoint.':
+    'Đã sử dụng phiên xác thực cho Endpoint GET được tìm thấy.',
+  'Authenticated session is unavailable; no detail request was sent.':
+    'Không có phiên xác thực; chưa gửi yêu cầu đến route chi tiết.',
+  'The authenticated collection baseline is unavailable.':
+    'Không có Baseline của nhóm tài nguyên đã xác thực.',
+  'Authenticated collection baseline is unavailable; comparison would not be reliable.':
+    'Không có Baseline của nhóm tài nguyên đã xác thực nên phép so sánh sẽ không đáng tin cậy.',
+  'No identifiers were observed in captured responses.':
+    'Không quan sát thấy mã định danh trong các phản hồi đã ghi nhận.',
+  'No discovered detail-route template matched this collection.':
+    'Không có mẫu route chi tiết được tìm thấy khớp với nhóm tài nguyên này.',
+  'The BOLA-specific request budget is exhausted.':
+    'Đã dùng hết ngân sách yêu cầu dành cho BOLA.',
+  'Authenticated detail request timed out.':
+    'Yêu cầu xác thực đến route chi tiết hết thời gian chờ.',
+  'Authenticated detail request failed to reach the local target.':
+    'Yêu cầu xác thực đến route chi tiết không kết nối được mục tiêu nội bộ.',
+  'Authenticated request attempted but no response was available.':
+    'Đã gửi yêu cầu xác thực nhưng không có phản hồi.',
+  'The response did not establish unauthorized object access.':
+    'Phản hồi chưa chứng minh được việc truy cập đối tượng khi chưa được cấp quyền.',
+  'Configured login established a session for selected modules.':
+    'Đăng nhập đã cấu hình tạo được phiên cho các module đã chọn.',
+  'Verify the intended access policy, including legitimate sharing; if the observed access is not permitted, enforce object-level authorization for every resource request.':
+    'Xác minh chính sách truy cập dự kiến, bao gồm cả việc chia sẻ hợp lệ; nếu chính sách không cho phép truy cập đã quan sát, hãy thực thi phân quyền ở cấp đối tượng cho mọi yêu cầu tài nguyên.',
+  'Verify how the server derives the caller identity from the authenticated principal.':
+    'Xác minh cách máy chủ xác định danh tính người gọi từ principal đã xác thực.',
   'Derive the caller identity from the authenticated server-side principal.':
-    'Lấy danh tính người gọi từ danh tính đã xác thực ở phía máy chủ.',
+    'Xác định danh tính người gọi từ principal đã xác thực ở phía máy chủ.',
   'Constrain resource lookups by owner, tenant, or an explicit access policy.':
     'Giới hạn truy vấn tài nguyên theo chủ sở hữu, Tenant hoặc chính sách truy cập cụ thể.',
   'Deny access when the caller lacks permission; do not rely on unguessable IDs.':
-    'Từ chối truy cập khi người gọi không có quyền; không dựa vào mã định danh khó đoán.',
+    'Từ chối truy cập khi người gọi không có quyền; không dựa vào ID khó đoán.',
   'Apply the authorization check consistently to every operation on the object.':
     'Áp dụng kiểm tra phân quyền nhất quán cho mọi thao tác trên đối tượng.',
+  "Confirm the resource's owner, tenant, role, and explicit-sharing policy for the caller.":
+    'Xác nhận chính sách về chủ sở hữu, Tenant, vai trò và chia sẻ cụ thể của tài nguyên đối với người gọi.',
+  'If the policy does not permit the observed access, constrain resource lookups by the applicable owner, tenant, or access policy.':
+    'Nếu chính sách không cho phép truy cập đã quan sát, hãy giới hạn truy vấn tài nguyên theo chủ sở hữu, Tenant hoặc chính sách truy cập áp dụng.',
+  'If access is denied by policy, enforce the authorization check consistently for every operation; do not rely on unguessable IDs.':
+    'Nếu chính sách yêu cầu từ chối truy cập, hãy thực thi kiểm tra phân quyền nhất quán cho mọi thao tác; không dựa vào mã định danh khó đoán.',
+  'Confirm the intended policy for ownership, tenant membership, roles, and explicitly shared resources before treating cross-account access as unauthorized.':
+    'Xác nhận chính sách về quyền sở hữu, tư cách thành viên Tenant, vai trò và tài nguyên được chia sẻ cụ thể trước khi xem truy cập giữa các tài khoản là trái phép.',
+  'With two test accounts, verify that an account cannot access another account\'s object when it is neither shared nor otherwise authorized.':
+    'Dùng hai tài khoản kiểm thử để xác minh một tài khoản không thể truy cập đối tượng của tài khoản kia khi đối tượng không được chia sẻ hoặc cấp quyền theo cách khác.',
+  'Confirm each account can still access its own objects and objects explicitly shared with it.':
+    'Xác nhận mỗi tài khoản vẫn truy cập được đối tượng của mình và các đối tượng được chia sẻ cụ thể với tài khoản đó.',
   "With two test accounts, confirm account A cannot read account B's object.":
     'Dùng hai tài khoản kiểm thử để xác nhận tài khoản A không thể đọc đối tượng của tài khoản B.',
   'Confirm each account can still access objects it is authorized to use.':
     'Xác nhận mỗi tài khoản vẫn truy cập được các đối tượng mà tài khoản đó được phép sử dụng.',
+  'An out-of-baseline response or owner-like field alone does not establish unauthorized access; verify the applicable ownership, sharing, and access policy.':
+    'Chỉ riêng phản hồi khác Baseline hoặc trường có vẻ liên quan đến chủ sở hữu chưa đủ chứng minh truy cập trái phép; cần xác minh chính sách sở hữu, chia sẻ và truy cập áp dụng.',
   'An out-of-baseline response alone does not establish ownership or intended access policy.':
-    'Chỉ riêng phản hồi khác Baseline chưa đủ để xác định quyền sở hữu hoặc chính sách truy cập dự kiến.',
+    'Chỉ riêng phản hồi khác Baseline chưa đủ xác định quyền sở hữu hoặc chính sách truy cập dự kiến.',
+  'Authorization policy and resource ownership were not established.':
+    'Chính sách phân quyền và quyền sở hữu tài nguyên chưa được xác định.',
   'No throttling response was observed in the tested request window; review whether this endpoint needs a server-side rate-limit policy.':
     'Không quan sát thấy phản hồi giới hạn tốc độ trong khoảng yêu cầu đã kiểm tra; hãy đánh giá Endpoint có cần chính sách giới hạn số yêu cầu ở phía máy chủ hay không.',
   'Define limits appropriate to endpoint cost and caller identity.':
@@ -456,6 +576,20 @@ export function localizeReportText(value) {
     return `Chọn tự động chỉ lấy ${automaticSelectionMatch[1]} nhóm Endpoint mỗi lượt quét; các ứng viên ưu tiên cao hơn đã được chọn trước.`
   }
 
+  const unresolvedHostsMatch = value.match(
+    /^Could not resolve local host\(s\): (.+); their ports were not checked\.$/,
+  )
+  if (unresolvedHostsMatch) {
+    return `Không thể phân giải hostname nội bộ: ${unresolvedHostsMatch[1]}; các cổng của hostname này chưa được kiểm tra.`
+  }
+
+  const scannedPortsMatch = value.match(
+    /^Scanned (\d+) of (\d+) non-Gateway ports on (.+)\.$/,
+  )
+  if (scannedPortsMatch) {
+    return `Đã kiểm tra ${scannedPortsMatch[1]} trên ${scannedPortsMatch[2]} cổng ngoài API Gateway trên ${scannedPortsMatch[3]}.`
+  }
+
   return value
 }
 
@@ -469,6 +603,15 @@ export function localizeReportFinding(finding) {
   return {
     ...finding,
     name: localizeReportText(finding.name),
+    status: localizeReportText(finding.status),
+    finding_status: localizeReportText(finding.finding_status),
+    execution_status: localizeReportText(finding.execution_status),
+    coverage_status: localizeReportText(finding.coverage_status),
+    severity: localizeReportText(finding.severity),
+    confidence: localizeReportText(finding.confidence),
+    reason: localizeReportText(finding.reason),
+    request_condition: localizeReportText(finding.request_condition),
+    unverified: localizeReportText(finding.unverified),
     recommendation: localizeReportText(finding.recommendation),
     ...(remediation && typeof remediation === 'object'
       ? {

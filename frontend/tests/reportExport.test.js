@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { fileURLToPath } from 'node:url'
+import { createServer } from 'vite'
 import {
   createReportHtml,
   downloadReport,
   sanitizeReportData,
 } from '../src/reportExport.js'
-import { localizeReportText } from '../src/reportLocalization.js'
+import {
+  localizeReportFinding,
+  localizeReportText,
+} from '../src/reportLocalization.js'
 
 test('exports all report sections and keeps the original report unchanged', () => {
   const report = {
@@ -101,17 +108,19 @@ test('exports all report sections and keeps the original report unchanged', () =
   const original = structuredClone(report)
   const html = createReportHtml(report)
 
+  assert.match(html, /Endpoint cần xác minh/)
   assert.match(html, /charset="utf-8"/)
   assert.match(html, /Kết luận chung/)
   assert.match(html, /<th>Dữ liệu<\/th>/)
-  assert.match(html, /Có 1 kết quả cần xem lại\. Chưa thể khẳng định đây là lỗ hổng\./)
+  assert.match(html, /Có 1 kết quả cần xem lại\. Endpoint cần xác minh được liệt kê bên dưới; chưa thể khẳng định đây là lỗ hổng\./)
   assert.match(html, /Endpoint đã kiểm tra:<\/strong> 3 \/ 4 Endpoint tìm thấy/)
   assert.match(html, /Các kết quả cần xem lại/)
   assert.match(html, /Xem chi tiết kỹ thuật và bằng chứng/)
   assert.doesNotMatch(html, /<details class="technical-details" open/)
-  assert.match(html, /Cần kiểm tra lại/)
+  assert.match(html, /Endpoint cần xác minh/)
   assert.match(html, /Dữ liệu minh chứng/)
   assert.match(html, /Khuyến nghị khắc phục/)
+  assert.equal((html.match(/<h2>Khuyến nghị khắc phục<\/h2>/g) ?? []).length, 1)
   assert.match(html, /Lưu ý chung/)
   assert.match(html, /Mức xác nhận/)
   assert.match(html, /Thực thi/)
@@ -141,20 +150,60 @@ test('exports all report sections and keeps the original report unchanged', () =
   assert.deepEqual(report, original)
 })
 
+test('finding detail renders one remediation heading for the section', async () => {
+  const server = await createServer({
+    configFile: fileURLToPath(new URL('../vite.config.js', import.meta.url)),
+    server: { middlewareMode: true },
+    appType: 'custom',
+    logLevel: 'silent',
+  })
+
+  try {
+    const { FindingDetail } = await server.ssrLoadModule('/src/App.jsx')
+    const html = renderToStaticMarkup(createElement(FindingDetail, {
+      findings: [{
+        test_case: 'without_token',
+        name: 'Missing JWT',
+        method: 'GET',
+        endpoint: '/v1/orders',
+        status: 'potential',
+        finding_status: 'potential',
+        execution_status: 'completed',
+        coverage_status: 'tested',
+        evidence: { status_code: 200 },
+        remediation: {
+          root_cause: 'Review whether the endpoint is intended to be public.',
+          actions: ['Confirm the intended access policy.'],
+          retest_steps: ['Repeat the request.'],
+          suggested_priority: 'review',
+          limitation: 'Validate against the application.',
+        },
+      }],
+      endpointAssessments: [],
+      target: 'https://example.test',
+      onClose: () => {},
+    }))
+
+    assert.equal((html.match(/Khuyến nghị khắc phục/g) ?? []).length, 1)
+  } finally {
+    await server.close()
+  }
+})
+
 test('localizes known recommendations and remediation guidance without changing report data', () => {
   const report = {
     findings: [{
       test_case: 'active_bola_detail',
-      name: 'Potential authorization weakness',
+      name: 'Potential unauthorized object access',
       method: 'GET',
       endpoint: '/api/items/1',
       recommendation: "Review the endpoint's authorization policy.",
       remediation: {
-        root_cause: 'An authenticated request returned data for an identifier outside the captured collection baseline; verify object-level authorization.',
-        actions: ['Constrain resource lookups by owner, tenant, or an explicit access policy.'],
-        retest_steps: ["With two test accounts, confirm account A cannot read account B's object."],
+        root_cause: 'An authenticated request returned data for an identifier outside the captured collection baseline, and an observed owner-like field differed from that baseline. This is a signal to verify object-level authorization, not evidence that authentication failed or that access was unauthorized; the applicable policy, ownership, and sharing permissions remain unverified.',
+        actions: ['If the policy does not permit the observed access, constrain resource lookups by the applicable owner, tenant, or access policy.'],
+        retest_steps: ['Confirm the intended policy for ownership, tenant membership, roles, and explicitly shared resources before treating cross-account access as unauthorized.'],
         suggested_priority: 'high',
-        limitation: 'An out-of-baseline response alone does not establish ownership or intended access policy.',
+        limitation: 'An out-of-baseline response or owner-like field alone does not establish unauthorized access; verify the applicable ownership, sharing, and access policy.',
         note: 'Offline, rule-based guidance. Suggested priority is triage assistance, not a severity assessment; validate recommendations against the application.',
       },
     }],
@@ -162,17 +211,55 @@ test('localizes known recommendations and remediation guidance without changing 
   const original = structuredClone(report)
   const html = createReportHtml(report)
 
-  assert.match(html, /Khả năng có điểm yếu trong phân quyền/)
+  assert.match(html, /Potential Broken Object Level Authorization \(BOLA\)/)
   assert.doesNotMatch(html, /Khuyến nghị:/)
   assert.match(html, /Rà soát chính sách phân quyền của Endpoint\./)
   assert.match(html, /Nguyên nhân có thể:/)
   assert.match(html, /Hành động đề xuất:/)
   assert.match(html, /Giới hạn:/)
   assert.match(html, /Mức ưu tiên xử lý:<\/strong> cao/)
-  assert.match(html, /Giới hạn truy vấn tài nguyên theo chủ sở hữu/)
-  assert.match(html, /Dùng hai tài khoản kiểm thử/)
+  assert.match(html, /Nếu chính sách không cho phép truy cập đã quan sát/)
+  assert.match(html, /trước khi xem truy cập giữa các tài khoản là trái phép/)
+  assert.match(html, /chính sách sở hữu, chia sẻ và truy cập áp dụng/)
+  assert.match(html, /không phải bằng chứng lỗi xác thực/)
   assert.doesNotMatch(html, /An authenticated request returned data/)
   assert.deepEqual(report, original)
+})
+
+test('localizes legacy BOLA remediation text in previously generated reports', () => {
+  const html = createReportHtml({
+    findings: [{
+      name: 'Potential unauthorized object access',
+      status: 'potential',
+      finding_status: 'potential',
+      method: 'GET',
+      endpoint: '/api/orders/2',
+      remediation: {
+        root_cause: 'An authenticated request returned data for an identifier outside the captured collection baseline, and an observed owner-like field differed from that baseline. These observations do not establish authorization policy or actual resource ownership.',
+        actions: [
+          'Derive the caller identity from the authenticated server-side principal.',
+          'Constrain resource lookups by owner, tenant, or an explicit access policy.',
+          'Deny access when the caller lacks permission; do not rely on unguessable IDs.',
+          'Apply the authorization check consistently to every operation on the object.',
+        ],
+        retest_steps: [
+          "With two test accounts, confirm account A cannot read account B's object.",
+          'Confirm each account can still access objects it is authorized to use.',
+        ],
+        suggested_priority: 'high',
+        limitation: 'An out-of-baseline response alone does not establish ownership or intended access policy.',
+        note: 'Offline, rule-based guidance; validate before applying.',
+      },
+    }],
+  })
+
+  assert.match(html, /Xác định danh tính người gọi từ principal đã xác thực ở phía máy chủ\./)
+  assert.match(html, /Giới hạn truy vấn tài nguyên theo chủ sở hữu, Tenant hoặc chính sách truy cập cụ thể\./)
+  assert.match(html, /không dựa vào ID khó đoán/)
+  assert.match(html, /Áp dụng kiểm tra phân quyền nhất quán cho mọi thao tác trên đối tượng\./)
+  assert.match(html, /Dùng hai tài khoản kiểm thử để xác nhận tài khoản A không thể đọc đối tượng của tài khoản B\./)
+  assert.match(html, /Chỉ riêng phản hồi khác Baseline chưa đủ xác định quyền sở hữu hoặc chính sách truy cập dự kiến\./)
+  assert.doesNotMatch(html, /Derive the caller identity|With two test accounts|An out-of-baseline response alone/)
 })
 
 test('localizes JWT report details and dynamic evidence reasons', () => {
@@ -204,23 +291,59 @@ test('localizes JWT report details and dynamic evidence reasons', () => {
 
 test('localizes active BOLA report details', () => {
   assert.equal(
-    localizeReportText('An authenticated request for an identifier absent from the observed collection baseline returned a JSON resource object whose owner field differs from the consistent owner identity in the authenticated collection baseline.'),
-    'Yêu cầu đã xác thực trả về đối tượng JSON cho mã định danh không có trong Baseline đã quan sát; trường chủ sở hữu của đối tượng khác với danh tính chủ sở hữu nhất quán trong Baseline đã xác thực.',
+    localizeReportText('Potential unauthorized object access'),
+    'Potential Broken Object Level Authorization (BOLA)',
+  )
+  assert.equal(
+    localizeReportText('Authorization policy and resource ownership were not established.'),
+    'Chính sách phân quyền và quyền sở hữu tài nguyên chưa được xác định.',
+  )
+  assert.equal(
+    localizeReportText('Confirmed Broken Object Level Authorization (BOLA)'),
+    'Confirmed Broken Object Level Authorization (BOLA)',
+  )
+  assert.equal(
+    localizeReportText('An authenticated request for an identifier absent from the observed collection baseline returned a JSON resource object with an observed owner-like field that differs from the authenticated collection baseline. This is potential evidence only; the field comparison and baseline do not establish authorization policy or actual resource ownership.'),
+    'Yêu cầu đã xác thực trả về đối tượng JSON cho mã định danh không có trong Baseline đã quan sát, kèm trường có vẻ liên quan đến chủ sở hữu khác với Baseline xác thực. Đây chỉ là bằng chứng tiềm năng; việc so sánh trường và Baseline không xác lập chính sách phân quyền hoặc quyền sở hữu thực tế.',
+  )
+  assert.equal(
+    localizeReportText('An authenticated request returned data for an identifier outside the captured collection baseline, and an observed owner-like field differed from that baseline. These observations do not establish authorization policy or actual resource ownership.'),
+    'Yêu cầu đã xác thực trả về dữ liệu của mã định danh nằm ngoài Baseline đã thu thập, đồng thời trường có vẻ liên quan đến chủ sở hữu khác với Baseline. Những quan sát này không xác lập chính sách phân quyền hoặc quyền sở hữu tài nguyên thực tế.',
   )
   assert.equal(
     localizeReportText('Authenticated GET for an observed identifier outside the captured collection baseline.'),
     'Gửi GET đã xác thực cho mã định danh được quan sát nhưng nằm ngoài Baseline đã thu thập.',
   )
   assert.equal(
-    localizeReportText('Verify the intended access policy and enforce object-level authorization for every resource request.'),
-    'Xác nhận chính sách truy cập dự kiến và thực thi phân quyền ở cấp đối tượng cho mọi yêu cầu tài nguyên.',
+    localizeReportText('Verify the intended access policy, including legitimate sharing; if the observed access is not permitted, enforce object-level authorization for every resource request.'),
+    'Xác minh chính sách truy cập dự kiến, bao gồm cả việc chia sẻ hợp lệ; nếu chính sách không cho phép truy cập đã quan sát, hãy thực thi phân quyền ở cấp đối tượng cho mọi yêu cầu tài nguyên.',
+  )
+  assert.equal(
+    localizeReportText('With two test accounts, verify that an account cannot access another account\'s object when it is neither shared nor otherwise authorized.'),
+    'Dùng hai tài khoản kiểm thử để xác minh một tài khoản không thể truy cập đối tượng của tài khoản kia khi đối tượng không được chia sẻ hoặc cấp quyền theo cách khác.',
   )
 })
 
 test('keeps technical finding names in English', () => {
   assert.equal(
+    localizeReportText('Potential authorization weakness'),
+    'Potential authorization weakness',
+  )
+  assert.equal(
+    localizeReportText('Authorization issue'),
+    'Authorization issue',
+  )
+  assert.equal(
+    localizeReportText('Potential unauthorized object access'),
+    'Potential Broken Object Level Authorization (BOLA)',
+  )
+  assert.equal(
     localizeReportText('Potential missing rate limit in tested burst'),
     'Potential missing rate limit in tested burst',
+  )
+  assert.equal(
+    localizeReportText('Potential direct backend access bypasses Gateway control'),
+    'Potential direct backend access bypasses Gateway control',
   )
   assert.equal(
     localizeReportText('Missing JWT'),
@@ -232,11 +355,11 @@ test('keeps technical finding names in English', () => {
   )
   assert.equal(
     localizeReportText('Unauthenticated access to a resource'),
-    'Missing JWT',
+    'Unauthenticated access to a resource',
   )
   assert.equal(
     localizeReportText('Protected data returned for an invalid-token probe'),
-    'Invalid JWT signature accepted',
+    'Protected data returned for an invalid-token probe',
   )
   assert.equal(
     localizeReportText('Confirmed Broken Object Level Authorization (BOLA)'),
@@ -246,6 +369,60 @@ test('keeps technical finding names in English', () => {
     localizeReportText('Potential direct backend access bypasses Gateway control'),
     'Potential direct backend access bypasses Gateway control',
   )
+})
+
+test('localizes finding status, confidence and narrative fields while preserving evidence', () => {
+  assert.equal(localizeReportText('high'), 'cao')
+  assert.equal(localizeReportText('medium'), 'trung bình')
+  assert.equal(localizeReportText('low'), 'thấp')
+  assert.equal(localizeReportText('not_attempted'), 'Chưa thực hiện')
+  assert.equal(localizeReportText('not_implemented'), 'Chưa triển khai')
+  assert.equal(localizeReportText('complete'), 'Đã kiểm tra đầy đủ')
+  assert.equal(
+    localizeReportText('No discovered detail-route template matched this collection.'),
+    'Không có mẫu route chi tiết được tìm thấy khớp với nhóm tài nguyên này.',
+  )
+  assert.equal(
+    localizeReportText('Scanned 1 of 2 non-Gateway ports on localhost.'),
+    'Đã kiểm tra 1 trên 2 cổng ngoài API Gateway trên localhost.',
+  )
+  assert.equal(
+    localizeReportText('Could not resolve local host(s): host-a, host-b; their ports were not checked.'),
+    'Không thể phân giải hostname nội bộ: host-a, host-b; các cổng của hostname này chưa được kiểm tra.',
+  )
+
+  const evidence = {
+    response_body: '{"owner":"raw-value"}',
+    status_code: 200,
+  }
+  const finding = {
+    name: 'Potential unauthorized object access',
+    status: 'potential',
+    finding_status: 'potential',
+    execution_status: 'completed',
+    coverage_status: 'tested',
+    severity: 'high',
+    reason: 'Authenticated session is unavailable; no detail request was sent.',
+    request_condition: 'Authenticated GET for an observed identifier outside the captured collection baseline.',
+    unverified: 'Authorization policy and resource ownership were not established.',
+    confidence: 'medium',
+    evidence,
+  }
+  const localized = localizeReportFinding(finding)
+
+  assert.equal(localized.name, 'Potential Broken Object Level Authorization (BOLA)')
+  assert.equal(localized.status, 'Endpoint cần xác minh')
+  assert.equal(localized.finding_status, 'Endpoint cần xác minh')
+  assert.equal(localized.execution_status, 'Đã hoàn tất')
+  assert.equal(localized.coverage_status, 'Đã kiểm tra')
+  assert.equal(localized.severity, 'cao')
+  assert.equal(localized.reason, 'Không có phiên xác thực; chưa gửi yêu cầu đến route chi tiết.')
+  assert.equal(localized.request_condition, 'Gửi GET đã xác thực cho mã định danh được quan sát nhưng nằm ngoài Baseline đã thu thập.')
+  assert.equal(localized.unverified, 'Chính sách phân quyền và quyền sở hữu tài nguyên chưa được xác định.')
+  assert.equal(localized.confidence, 'trung bình')
+  assert.equal(finding.status, 'potential')
+  assert.equal(finding.confidence, 'medium')
+  assert.equal(localized.evidence, evidence)
 })
 
 test('redacts sensitive values and embedded credentials without dropping safe report details', () => {

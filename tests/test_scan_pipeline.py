@@ -233,7 +233,7 @@ class ScanPipelineTests(unittest.TestCase):
         with patch("app.main.Discovery.discover", return_value=[]) as discovery, patch(
             "app.main.FileDiscovery.scan",
             new_callable=AsyncMock,
-            side_effect=ValueError("File Discovery is limited to loopback targets."),
+            side_effect=ValueError("Remote target hostname could not be resolved."),
         ) as file_scan, patch(
             "app.main.Modules.analyze_endpoints", return_value=[]
         ), patch(
@@ -257,7 +257,7 @@ class ScanPipelineTests(unittest.TestCase):
         ), patch(
             "app.main.FileDiscovery.scan",
             new_callable=AsyncMock,
-            side_effect=ValueError("File Discovery is limited to loopback targets."),
+            side_effect=ValueError("Remote target hostname could not be resolved."),
         ), patch(
             "app.main.Modules.analyze_endpoints",
             return_value=[],
@@ -1562,6 +1562,61 @@ class ScanPipelineTests(unittest.TestCase):
         self.assertIn("/api/missing", exclusion_paths)
         self.assertIn("/api/fallback", exclusion_paths)
 
+    def test_jwt_inventory_uses_api_discovery_evidence_without_api_path_prefix(self):
+        from app.main import (
+            _api_candidate_security_target,
+            _jwt_discovery_inventory,
+            _jwt_inventory_candidates,
+        )
+
+        evidence = [{"source_url": f"{FRONTEND}/assets/app.js", "snippet": "GET /v1/orders"}]
+        inventory = [
+            {
+                "url": f"{GATEWAY}/v1/orders",
+                "resolved_url": f"{GATEWAY}/v1/orders",
+                "method": "GET",
+                "status_code": 200,
+                "content_type": "application/json",
+                "verification_status": "verified",
+                "sources": ["kiterunner"],
+                "evidence": evidence,
+            },
+            {
+                "url": f"{GATEWAY}/help",
+                "resolved_url": f"{GATEWAY}/help",
+                "method": "GET",
+                "status_code": 200,
+                "content_type": "text/html",
+                "verification_status": "verified",
+                "classification": "frontend_route",
+                "sources": ["html"],
+                "evidence": [{"snippet": "<a href='/help'>Help</a>"}],
+            },
+        ]
+
+        candidates, exclusions = _jwt_inventory_candidates(
+            inventory,
+            GATEWAY,
+            {GATEWAY},
+        )
+        authentication_inventory = _jwt_discovery_inventory(
+            inventory,
+            GATEWAY,
+            {GATEWAY},
+        )
+        security_target = _api_candidate_security_target(
+            FRONTEND,
+            {GATEWAY},
+            inventory,
+        )
+
+        self.assertEqual([item["path"] for item in candidates], ["/v1/orders"])
+        self.assertEqual(candidates[0]["discovery_sources"], ["kiterunner"])
+        self.assertEqual(candidates[0]["discovery_evidence"], evidence)
+        self.assertEqual([item["path"] for item in authentication_inventory], ["/v1/orders"])
+        self.assertEqual(security_target, GATEWAY)
+        self.assertTrue(any(item.get("url", "").endswith("/help") for item in exclusions))
+
     @patch.dict(os.environ, {}, clear=True)
     def test_scan_summary_separates_discovery_inventory_and_security_testing_counts(self):
         discovered = [
@@ -2053,6 +2108,164 @@ class ScanPipelineTests(unittest.TestCase):
         self.assertEqual(
             response.json()["summary"]["authorized_scope"],
             [target, external],
+        )
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_remote_discovered_same_host_origin_on_another_port_is_not_scanned(self):
+        target = "https://api.example.test"
+        discovered_origin = "https://api.example.test:8443"
+        file_result = {
+            "results": [
+                {
+                    "url": f"{discovered_origin}/api/orders",
+                    "discovered_url": f"{discovered_origin}/api/orders",
+                    "method": "GET",
+                    "is_api_endpoint": True,
+                    "sources": ["javascript"],
+                }
+            ],
+            "page_sources": [f"{target}/"],
+            "summary": {},
+        }
+        with patch(
+            "app.main.Discovery.discover",
+            return_value=[],
+        ) as initial_scan, patch(
+            "app.main.FileDiscovery.scan",
+            new_callable=AsyncMock,
+            return_value=file_result,
+        ), patch(
+            "app.main.Discovery.discover_seeded",
+        ) as seeded_scan, patch(
+            "app.main.Modules.analyze_endpoints",
+            return_value=[],
+        ):
+            response = self.client.get("/scan", params={"target": target})
+
+        self.assertEqual(response.status_code, 200, response.text)
+        initial_scan.assert_called_once_with(target, 200)
+        seeded_scan.assert_not_called()
+        self.assertEqual(
+            response.json()["summary"]["authorized_scope"],
+            [target],
+        )
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_remote_origin_discovery_does_not_expand_scope_from_followup_html(self):
+        target = "https://api.example.test"
+        authorized_origin = "https://api.example.test:8443"
+        unapproved_origin = "https://api.example.test:9443"
+        initial_file_result = {
+            "results": [
+                {
+                    "url": f"{authorized_origin}/",
+                    "discovered_url": f"{authorized_origin}/",
+                    "method": "GET",
+                    "is_api_endpoint": False,
+                    "sources": ["html"],
+                }
+            ],
+            "page_sources": [f"{target}/"],
+            "summary": {},
+        }
+        followup_file_result = {
+            "results": [
+                {
+                    "url": f"{unapproved_origin}/api/orders",
+                    "discovered_url": f"{unapproved_origin}/api/orders",
+                    "method": "GET",
+                    "is_api_endpoint": False,
+                    "sources": ["html"],
+                }
+            ],
+            "page_sources": [f"{authorized_origin}/"],
+            "summary": {},
+        }
+        with patch(
+            "app.main.Discovery.discover",
+            side_effect=[
+                [],
+                [{"path": "/", "content_type": "text/html"}],
+            ],
+        ) as discovery, patch(
+            "app.main.FileDiscovery.scan",
+            new_callable=AsyncMock,
+            side_effect=[initial_file_result, followup_file_result],
+        ) as file_scan, patch(
+            "app.main.Discovery.discover_seeded",
+        ) as seeded_scan, patch(
+            "app.main.Modules.analyze_endpoints",
+            return_value=[],
+        ):
+            response = self.client.get(
+                "/scan",
+                params={
+                    "target": target,
+                    "scope_origins": [authorized_origin],
+                },
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(
+            discovery.call_args_list,
+            [
+                call(target, 200),
+                call(authorized_origin, 200, True, 45),
+            ],
+        )
+        self.assertEqual(file_scan.await_count, 2)
+        seeded_scan.assert_not_called()
+        self.assertEqual(
+            response.json()["summary"]["authorized_scope"],
+            [target, authorized_origin],
+        )
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_remote_javascript_endpoint_uses_existing_recursive_discovery(self):
+        target = "https://api.example.test"
+        file_result = {
+            "results": [
+                {
+                    "url": f"{target}/api/orders",
+                    "discovered_url": f"{target}/api/orders",
+                    "method": "GET",
+                    "is_api_endpoint": True,
+                    "classification": "api_endpoint",
+                    "sources": ["javascript"],
+                    "verification_status": "discovered",
+                }
+            ],
+            "page_sources": [f"{target}/"],
+            "summary": {},
+        }
+        with patch(
+            "app.main.Discovery.discover",
+            return_value=[],
+        ) as initial_scan, patch(
+            "app.main.FileDiscovery.scan",
+            new_callable=AsyncMock,
+            return_value=file_result,
+        ), patch(
+            "app.main.Discovery.discover_seeded",
+            return_value={
+                "results": [],
+                "exit_code": 0,
+                "result_count": 0,
+            },
+        ) as seeded_scan, patch(
+            "app.main.Modules.analyze_endpoints",
+            return_value=[],
+        ):
+            response = self.client.get("/scan", params={"target": target})
+
+        self.assertEqual(response.status_code, 200, response.text)
+        initial_scan.assert_called_once_with(target, 200)
+        seeded_scan.assert_called_once_with(target, ["/api/orders"], 100)
+        self.assertTrue(
+            any(
+                item.get("url") == f"{target}/api/orders"
+                for item in response.json()["discovery_results"]
+            )
         )
 
     @patch.dict(os.environ, {}, clear=True)

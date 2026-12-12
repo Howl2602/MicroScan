@@ -1,4 +1,5 @@
 import asyncio
+import socket
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,6 +17,7 @@ from discovery.file_discovery import (
     extract_script_urls,
     load_wordlist_file,
     normalize_origin,
+    _resolve_public_address,
 )
 
 
@@ -550,15 +552,223 @@ class FileDiscoveryTests(unittest.TestCase):
             with self.subTest(target=target):
                 self.assertEqual(normalize_origin(target), expected)
 
-    def test_invalid_targets_are_rejected(self):
+    def test_remote_origins_are_allowed_but_non_public_ip_literals_are_rejected(self):
+        self.assertEqual(
+            normalize_origin("https://example.invalid"),
+            "https://example.invalid/",
+        )
         for target in (
-            "https://example.invalid",
             "http://192.0.2.1:3000",
-            "http://128.0.0.2:3000",
+            "http://10.0.0.2:3000",
             "http://localhost:invalid",
         ):
             with self.subTest(target=target), self.assertRaises(ValueError):
                 normalize_origin(target)
+
+    def test_remote_hostname_resolution_rejects_mixed_public_and_private_answers(self):
+        class Resolver:
+            async def getaddrinfo(self, hostname, port, type):
+                return [
+                    (
+                        socket.AF_INET,
+                        socket.SOCK_STREAM,
+                        socket.IPPROTO_TCP,
+                        "",
+                        ("93.184.216.34", port),
+                    ),
+                    (
+                        socket.AF_INET,
+                        socket.SOCK_STREAM,
+                        socket.IPPROTO_TCP,
+                        "",
+                        ("10.0.0.2", port),
+                    ),
+                ]
+
+        with patch(
+            "discovery.file_discovery.asyncio.get_running_loop",
+            return_value=Resolver(),
+        ):
+            with self.assertRaisesRegex(ValueError, "public IP addresses"):
+                asyncio.run(_resolve_public_address("example.test", 443))
+
+    def test_remote_discovery_fetches_only_pinned_same_origin_html_and_scripts(self):
+        requests = []
+
+        def handler(request):
+            requests.append(request)
+            if request.url.path == "/":
+                return httpx.Response(
+                    200,
+                    content=(
+                        '<script src="/app.js"></script>'
+                        '<script src="https://outside.invalid/ignored.js"></script>'
+                    ),
+                    headers={"content-type": "text/html"},
+                )
+            if request.url.path == "/app.js":
+                return httpx.Response(
+                    200,
+                    content="fetch('/api/items'); fetch('https://outside.invalid/api/private');",
+                    headers={"content-type": "application/javascript"},
+                )
+            return httpx.Response(404)
+
+        with patch(
+            "discovery.file_discovery._resolve_public_address",
+            new_callable=AsyncMock,
+            return_value="93.184.216.34",
+        ):
+            result = asyncio.run(
+                FileDiscovery(httpx.MockTransport(handler)).scan(
+                    "https://example.test",
+                    wordlist="robots.txt",
+                    requests_per_second=5,
+                )
+            )
+
+        self.assertEqual([request.url.path for request in requests], ["/", "/app.js"])
+        self.assertTrue(
+            all(request.url.host == "93.184.216.34" for request in requests)
+        )
+        self.assertTrue(
+            all(request.headers["host"] == "example.test" for request in requests)
+        )
+        self.assertEqual(
+            requests[0].extensions["sni_hostname"],
+            "example.test",
+        )
+        self.assertEqual(result["summary"]["wordlist_paths"], 0)
+        self.assertEqual(result["summary"]["requests_made"], 2)
+        self.assertTrue(
+            any(item["url"] == "https://example.test/api/items" for item in result["results"])
+        )
+
+    def test_remote_discovery_rejects_private_dns_results_before_request(self):
+        requests = []
+
+        def handler(request):
+            requests.append(request)
+            return httpx.Response(200, content="<html></html>", headers={"content-type": "text/html"})
+
+        with patch(
+            "discovery.file_discovery._resolve_public_address",
+            new_callable=AsyncMock,
+            side_effect=ValueError(
+                "Remote targets must resolve to public IP addresses."
+            ),
+        ):
+            with self.assertRaisesRegex(ValueError, "public IP addresses"):
+                asyncio.run(
+                    FileDiscovery(httpx.MockTransport(handler)).scan(
+                        "https://example.test",
+                        wordlist="",
+                    )
+                )
+
+        self.assertEqual(requests, [])
+
+    def test_remote_redirect_is_not_followed(self):
+        requests = []
+
+        def handler(request):
+            requests.append(str(request.url))
+            return httpx.Response(
+                302,
+                headers={"location": "http://127.0.0.1/admin"},
+            )
+
+        with patch(
+            "discovery.file_discovery._resolve_public_address",
+            new_callable=AsyncMock,
+            return_value="93.184.216.34",
+        ):
+            result = asyncio.run(
+                FileDiscovery(httpx.MockTransport(handler)).scan(
+                    "https://example.test",
+                    wordlist="",
+                )
+            )
+
+        self.assertEqual(requests, ["https://93.184.216.34/"])
+        self.assertEqual(result["summary"]["requests_made"], 1)
+
+    def test_remote_html_without_api_keeps_page_evidence(self):
+        requests = []
+
+        def handler(request):
+            requests.append(str(request.url))
+            return httpx.Response(
+                200,
+                content="<html><title>Public page</title></html>",
+                headers={"content-type": "text/html"},
+            )
+
+        with patch(
+            "discovery.file_discovery._resolve_public_address",
+            new_callable=AsyncMock,
+            return_value="93.184.216.34",
+        ):
+            result = asyncio.run(
+                FileDiscovery(httpx.MockTransport(handler)).scan(
+                    "https://example.test"
+                )
+            )
+
+        self.assertEqual(requests, ["https://93.184.216.34/"])
+        self.assertEqual(result["summary"]["wordlist_paths"], 0)
+        self.assertEqual(result["summary"]["requests_made"], 1)
+        self.assertEqual(len(result["results"]), 1)
+        self.assertEqual(
+            result["results"][0]["classification"],
+            "frontend_page",
+        )
+
+    def test_remote_connection_errors_are_reported_without_crashing(self):
+        for error_type in (httpx.ConnectError, httpx.ReadTimeout):
+            with self.subTest(error_type=error_type.__name__):
+                def handler(request):
+                    raise error_type("remote request failed", request=request)
+
+                with patch(
+                    "discovery.file_discovery._resolve_public_address",
+                    new_callable=AsyncMock,
+                    return_value="93.184.216.34",
+                ):
+                    result = asyncio.run(
+                        FileDiscovery(httpx.MockTransport(handler)).scan(
+                            "https://example.test",
+                            wordlist="",
+                        )
+                    )
+
+                self.assertEqual(result["summary"]["requests_made"], 1)
+                self.assertEqual(result["summary"]["requests_failed"], 1)
+
+    def test_remote_dns_resolution_obeys_configured_timeout(self):
+        requests = []
+
+        def handler(request):
+            requests.append(request)
+            return httpx.Response(200, content="<html></html>")
+
+        with patch(
+            "discovery.file_discovery._resolve_public_address",
+            new_callable=AsyncMock,
+            side_effect=asyncio.TimeoutError,
+        ):
+            result = asyncio.run(
+                FileDiscovery(httpx.MockTransport(handler)).scan(
+                    "https://example.test",
+                    wordlist="",
+                    timeout=1,
+                )
+            )
+
+        self.assertEqual(requests, [])
+        self.assertEqual(result["summary"]["requests_made"], 1)
+        self.assertEqual(result["summary"]["requests_failed"], 1)
+        self.assertFalse(result["summary"]["execution_time_limited"])
 
     def test_scan_detects_existing_and_missing_paths_and_generic_200(self):
         fallback = b"<html><title>Single page app</title></html>"

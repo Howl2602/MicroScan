@@ -92,7 +92,7 @@ function getPlainConclusion(summary = {}) {
   const potential = summary.potential_findings ?? 0
   const messages = {
     vulnerabilities_confirmed: `Đã xác nhận ${confirmed} vấn đề. Xem bên dưới để biết Endpoint nào bị ảnh hưởng.`,
-    potential_vulnerabilities_found: `Có ${potential} kết quả cần xem lại. Chưa thể khẳng định đây là lỗ hổng.`,
+    potential_vulnerabilities_found: `Có ${potential} kết quả cần xem lại. Endpoint cần xác minh được liệt kê bên dưới; chưa thể khẳng định đây là lỗ hổng.`,
     scan_failed: 'Lượt quét gặp lỗi giữa chừng nên kết quả chưa đầy đủ.',
     scan_cancelled: 'Lượt quét đã dừng trước khi xong.',
     inconclusive: 'Phần đã quét chưa thấy vấn đề. Còn phần chưa quét thì chưa thể kết luận.',
@@ -109,7 +109,7 @@ function renderPlainFindings(findings) {
   }
   const statusLabels = {
     confirmed: 'Đã xác nhận',
-    potential: 'Cần kiểm tra lại',
+    potential: 'Endpoint cần xác minh',
     inconclusive: 'Chưa đủ thông tin',
   }
   const executionLabels = {
@@ -117,10 +117,12 @@ function renderPlainFindings(findings) {
     error: 'Gặp lỗi',
     skipped: 'Bị bỏ qua',
     not_implemented: 'Chưa triển khai',
+    not_attempted: 'Chưa thực hiện',
   }
   const coverageLabels = {
     tested: 'Đã kiểm tra',
     partial: 'Kiểm tra một phần',
+    complete: 'Đã kiểm tra đầy đủ',
     not_tested: 'Chưa kiểm tra',
     inconclusive: 'Chưa đủ thông tin',
   }
@@ -131,7 +133,9 @@ function renderPlainFindings(findings) {
       const findingStatus = record.finding_status ?? record.status
       const executionStatus = record.execution_status ?? 'completed'
       const coverageStatus = record.coverage_status ?? 'tested'
-      return `<tr><td>${escapeHtml(localizeReportText(record.name ?? 'Vấn đề cần xem xét'))}</td><td>${escapeHtml(statusLabels[findingStatus] ?? 'Cần xem xét')}</td><td>${escapeHtml(executionLabels[executionStatus] ?? localizeReportText(executionStatus))}</td><td>${escapeHtml(coverageLabels[coverageStatus] ?? localizeReportText(coverageStatus))}</td><td>${escapeHtml(record.severity ? localizeReportText(record.severity) : 'Chưa xác định')}</td><td>${escapeHtml(record.confidence ? localizeReportText(record.confidence) : 'Chưa xác định')}</td><td>${escapeHtml(location || 'Chưa có thông tin')}</td></tr>`
+      const findingStatusLabel = statusLabels[findingStatus] ??
+        (findingStatus ? localizeReportText(findingStatus) : 'Cần xem xét')
+      return `<tr><td>${escapeHtml(localizeReportText(record.name ?? 'Vấn đề cần xem xét'))}</td><td>${escapeHtml(findingStatusLabel)}</td><td>${escapeHtml(executionLabels[executionStatus] ?? localizeReportText(executionStatus))}</td><td>${escapeHtml(coverageLabels[coverageStatus] ?? localizeReportText(coverageStatus))}</td><td>${escapeHtml(record.severity ? localizeReportText(record.severity) : 'Chưa xác định')}</td><td>${escapeHtml(record.confidence ? localizeReportText(record.confidence) : 'Chưa xác định')}</td><td>${escapeHtml(location || 'Chưa có thông tin')}</td></tr>`
     })
     .join('')}</tbody></table>`
 }

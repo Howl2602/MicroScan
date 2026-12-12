@@ -946,7 +946,12 @@ class BolaAnalyzerTests(unittest.TestCase):
         )
         self.assertEqual(
             [item["assessment"] for item in sent_tests],
-            ["confirmed", "confirmed", "not_detected"],
+            ["potential", "potential", "not_detected"],
+        )
+        self.assertEqual(
+            sent_tests[0]["finding_status"],
+            "potential",
+            "Out-of-baseline and owner-field mismatch do not establish an authorization-policy violation.",
         )
         self.assertEqual(
             [
@@ -975,6 +980,10 @@ class BolaAnalyzerTests(unittest.TestCase):
         self.assertEqual(
             sent_tests[0]["owner_identity_evidence"]["comparison"],
             "differs_from_authenticated_baseline",
+        )
+        self.assertIn(
+            "do not establish authorization policy or actual resource ownership",
+            sent_tests[0]["reason"],
         )
         self.assertEqual(
             sent_tests[0]["owner_identity_evidence"]["response_fields"][0]["field"],
@@ -1010,7 +1019,11 @@ class BolaAnalyzerTests(unittest.TestCase):
         report = build_pentest_report(analyzed)
         self.assertEqual(report["summary"]["request_count"], 3)
         self.assertEqual(report["summary"]["bola_active_request_count"], 3)
-        self.assertEqual(report["summary"]["bola_active_potential_count"], 0)
+        self.assertEqual(
+            report["summary"]["bola_active_potential_count"],
+            2,
+            "The two owner-mismatch results remain potential until access policy is established.",
+        )
         self.assertIn(
             "Pagination indicates additional collection data",
             sent_tests[0]["baseline_limitation"],
@@ -1019,13 +1032,13 @@ class BolaAnalyzerTests(unittest.TestCase):
             report["summary"]["bola_request_budgets"],
             [{"configured": 3, "used": 3, "remaining": 0}],
         )
-        self.assertTrue(
-            any(
-                finding["test_case"] == "active_bola_detail"
-                and finding["status"] == "confirmed"
-                for finding in report["findings"]
-            )
-        )
+        active_findings = [
+            finding
+            for finding in report["findings"]
+            if finding["test_case"] == "active_bola_detail"
+        ]
+        self.assertEqual(len(active_findings), 2)
+        self.assertTrue(all(finding["status"] == "potential" for finding in active_findings))
 
     def test_full_scan_selects_all_eligible_groups_without_probing_auth_or_templates(self):
         requests = []

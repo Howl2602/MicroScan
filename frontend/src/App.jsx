@@ -999,9 +999,9 @@ function GatewayBypassResults({ report }) {
 }
 
 function findingDescription(name = '') {
-  const normalized = name.toLowerCase()
+  const normalized = localizeReportText(name).toLowerCase()
   if (normalized.includes('bola') || normalized.includes('object level')) {
-    return 'Có thể truy cập dữ liệu của người khác nếu hệ thống chưa kiểm tra quyền trên từng đối tượng.'
+    return 'Endpoint có dấu hiệu cho phép người dùng đã xác thực truy cập đối tượng mà họ có thể không được cấp quyền.'
   }
   if (normalized.includes('jwt') || normalized.includes('authentication') || normalized.includes('auth') || normalized.includes('token') || normalized.includes('unauthenticated')) {
     return 'Endpoint này có thể trả dữ liệu được bảo vệ dù thông tin đăng nhập chưa được kiểm tra đúng cách.'
@@ -1023,10 +1023,12 @@ export function FindingDetail({ findings, endpointAssessments, target, onClose }
   )
   const statuses = [...new Set(findings.map((item) => item.status))]
   const statusLabel = statuses.length > 1
-    ? 'Có kết quả đã xác nhận và cần kiểm tra lại'
+    ? 'Có kết quả đã xác nhận và cần xác minh'
     : statuses[0] === 'confirmed'
       ? 'Đã xác nhận'
-      : 'Cần kiểm tra lại'
+      : statuses[0] === 'potential'
+        ? 'Endpoint cần xác minh'
+        : 'Chưa đủ thông tin'
   const identityEvidence = findings.flatMap((item) => [
     item.evidence?.identifier_comparison
       ? { identifier_comparison: item.evidence.identifier_comparison }
@@ -1041,7 +1043,7 @@ export function FindingDetail({ findings, endpointAssessments, target, onClose }
   const findingStatusLabel = findingStatus === 'confirmed'
     ? 'Đã xác nhận'
     : findingStatus === 'potential'
-      ? 'Cần kiểm tra lại'
+      ? 'Endpoint cần xác minh'
       : localizeReportText(findingStatus)
   const executionStatusLabel = executionStatus === 'completed'
     ? 'Đã hoàn tất'
@@ -1148,7 +1150,6 @@ export function FindingDetail({ findings, endpointAssessments, target, onClose }
           <Box key={`${item.test_case}-recommendation-${index}`} sx={{ mb: 1.5 }}>
             {item.remediation && (
               <Box sx={{ mt: 1, p: 1.5, border: '1px solid #334155', borderRadius: 1 }}>
-                <Typography variant="subtitle2">Khuyến nghị khắc phục</Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                   {localizeReportText(item.remediation.root_cause)}
                 </Typography>
@@ -1249,7 +1250,7 @@ export function FindingGroups({ findings, onSelect, onCollapse, selectedFinding 
           : statuses[0] === 'confirmed'
             ? 'Đã xác nhận'
             : statuses[0] === 'potential'
-              ? 'Cần kiểm tra lại'
+              ? 'Endpoint cần xác minh'
               : 'Chưa đủ thông tin'
         const endpoints = new Set(entries.map(({ finding }) => `${finding.method} ${finding.endpoint}`))
         const assessedSeverity = entries
@@ -1293,7 +1294,7 @@ export function FindingGroups({ findings, onSelect, onCollapse, selectedFinding 
                 />
                 {assessedSeverity && <Chip label={localizeReportPriority(assessedSeverity)} size="small" variant="outlined" />}
                 <Typography component="span" variant="body2" color="text.secondary">
-                  {endpoints.size} Endpoint bị ảnh hưởng
+                  {endpoints.size} Endpoint {statuses.length === 1 && statuses[0] === 'confirmed' ? 'bị ảnh hưởng' : 'cần xác minh'}
                 </Typography>
               </Box>
               <Typography display="block" variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
@@ -1319,7 +1320,7 @@ export function FindingGroups({ findings, onSelect, onCollapse, selectedFinding 
                 >
                   <span>{finding.method} {finding.endpoint}</span>
                   <Chip
-                    label={finding.status === 'confirmed' ? 'Đã xác nhận' : 'Cần kiểm tra lại'}
+                    label={finding.status === 'confirmed' ? 'Đã xác nhận' : finding.status === 'potential' ? 'Endpoint cần xác minh' : 'Chưa đủ thông tin'}
                     size="small"
                     color={finding.status === 'confirmed' ? 'error' : 'warning'}
                   />
@@ -1379,7 +1380,7 @@ function ReportOverview({ summary, target, findings, fileDiscoveryError }) {
     vulnerabilities_confirmed:
       `Đã xác nhận ${confirmed} vấn đề. Xem bên dưới để biết Endpoint nào bị ảnh hưởng.`,
     potential_vulnerabilities_found:
-      `Có ${potential} kết quả cần xem lại. Chưa thể khẳng định đây là lỗ hổng.`,
+      `Có ${potential} kết quả cần xem lại. Endpoint cần xác minh được liệt kê bên dưới; chưa thể khẳng định đây là lỗ hổng.`,
     scan_failed:
       'Lượt quét gặp lỗi giữa chừng nên kết quả chưa đầy đủ.',
     scan_cancelled:

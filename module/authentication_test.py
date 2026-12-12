@@ -1228,11 +1228,15 @@ class AuthenticationTest:
                         and detail_evidence["resource_records_observed"]
                         and not detail_evidence["authentication_denied"]
                     )
-                    assessment = (
-                        "confirmed"
-                        if object_returned
+                    owner_mismatch_outside_baseline = bool(
+                        object_returned
                         and candidate["identifier_out_of_baseline"]
-                        and owner_relation == "differs_from_authenticated_baseline"
+                        and owner_relation
+                        == "differs_from_authenticated_baseline"
+                    )
+                    assessment = (
+                        "potential"
+                        if owner_mismatch_outside_baseline
                         else "not_detected"
                         if object_returned
                         and owner_relation == "matches_authenticated_baseline"
@@ -1278,12 +1282,11 @@ class AuthenticationTest:
                             "reason": (
                                 "An authenticated request for an identifier absent from the "
                                 "observed collection baseline returned a JSON resource object "
-                                "whose owner field differs from the consistent owner identity "
-                                "in the authenticated collection baseline."
-                                if object_returned
-                                and candidate["identifier_out_of_baseline"]
-                                and owner_relation
-                                == "differs_from_authenticated_baseline"
+                                "with an observed owner-like field that differs from the "
+                                "authenticated collection baseline. This is potential evidence "
+                                "only; the field comparison and baseline do not establish "
+                                "authorization policy or actual resource ownership."
+                                if owner_mismatch_outside_baseline
                                 else
                                 "An authenticated request for an identifier absent from the "
                                 "observed collection baseline returned a JSON resource object. "

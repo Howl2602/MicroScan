@@ -5,6 +5,7 @@ import ipaddress
 import inspect
 import math
 import re
+import socket
 import time
 import uuid
 from dataclasses import dataclass
@@ -41,6 +42,7 @@ MAX_EXECUTION_SECONDS = 60
 MAX_CONFIGURABLE_EXECUTION_SECONDS = 300
 MAX_EVIDENCE_CHARS = 180
 MAX_KITERUNNER_SEEDS = 20
+IPV6_GLOBAL_UNICAST = ipaddress.ip_network("2000::/3")
 
 SECRET_PATTERN = re.compile(
     r"(?i)(authorization|cookie|password|passwd|token|api[_-]?key|access[_-]?key|private[_-]?key|secret)"
@@ -111,18 +113,117 @@ def normalize_origin(target: str) -> str:
     if parsed.username or parsed.password:
         raise ValueError("Credentials in target URLs are not allowed.")
 
-    hostname = parsed.hostname.rstrip(".").lower()
-    try:
-        is_loopback = hostname == "localhost" or ipaddress.ip_address(hostname).is_loopback
-    except ValueError:
-        is_loopback = False
-    if not is_loopback:
-        raise ValueError("File Discovery is limited to local targets.")
     try:
         parsed.port
     except ValueError as exc:
         raise ValueError("Target must use a valid port.") from exc
+
+    hostname = parsed.hostname.rstrip(".").lower()
+    if not _is_loopback_target(parsed.hostname):
+        try:
+            address = ipaddress.ip_address(hostname)
+        except ValueError:
+            address = None
+        if address is not None and not _is_public_address(address):
+            raise ValueError("Remote targets must use public IP addresses.")
+
     return urlunsplit((parsed.scheme, parsed.netloc, parsed.path or "/", "", ""))
+
+
+def _is_loopback_target(target: str) -> bool:
+    candidate = target if "://" in target else f"http://{target}"
+    hostname = (urlsplit(candidate).hostname or target).rstrip(".").lower()
+    if hostname == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(hostname).is_loopback
+    except ValueError:
+        return False
+
+
+def _is_public_address(
+    address: ipaddress.IPv4Address | ipaddress.IPv6Address,
+) -> bool:
+    if not address.is_global:
+        return False
+    if isinstance(address, ipaddress.IPv6Address):
+        return not (
+            address not in IPV6_GLOBAL_UNICAST
+            or address.ipv4_mapped is not None
+            or address.sixtofour is not None
+            or address.teredo is not None
+        )
+    return True
+
+
+async def _resolve_public_address(hostname: str, port: int) -> str:
+    try:
+        address = ipaddress.ip_address(hostname)
+    except ValueError:
+        address = None
+    if address is not None:
+        if not _is_public_address(address):
+            raise ValueError("Remote targets must resolve to public IP addresses.")
+        return str(address)
+
+    try:
+        results = await asyncio.get_running_loop().getaddrinfo(
+            hostname,
+            port,
+            type=socket.SOCK_STREAM,
+        )
+    except OSError as exc:
+        raise ValueError("Remote target hostname could not be resolved.") from exc
+
+    addresses = []
+    for result in results:
+        raw_address = result[4][0]
+        if "%" in raw_address:
+            raise ValueError("Remote targets must resolve to public IP addresses.")
+        try:
+            resolved = ipaddress.ip_address(raw_address)
+        except ValueError as exc:
+            raise ValueError("Remote target hostname returned an invalid IP address.") from exc
+        if not _is_public_address(resolved):
+            raise ValueError("Remote targets must resolve to public IP addresses.")
+        if resolved not in addresses:
+            addresses.append(resolved)
+
+    if not addresses:
+        raise ValueError("Remote target hostname could not be resolved.")
+    return str(addresses[0])
+
+
+def _pinned_request_target(url: str, address: str):
+    parsed = urlsplit(url)
+    hostname = parsed.hostname or ""
+    port = parsed.port
+    pinned_address = ipaddress.ip_address(address)
+    netloc = (
+        f"[{pinned_address}]"
+        if isinstance(pinned_address, ipaddress.IPv6Address)
+        else str(pinned_address)
+    )
+    if port is not None:
+        netloc = f"{netloc}:{port}"
+    pinned_url = urlunsplit(
+        (parsed.scheme, netloc, parsed.path or "/", parsed.query, "")
+    )
+
+    host_header = (
+        f"[{hostname}]"
+        if ":" in hostname
+        else hostname.encode("idna").decode("ascii")
+    )
+    if port is not None:
+        host_header = f"{host_header}:{port}"
+    extensions = {}
+    try:
+        ipaddress.ip_address(hostname)
+    except ValueError:
+        if parsed.scheme == "https":
+            extensions["sni_hostname"] = hostname.encode("idna").decode("ascii")
+    return pinned_url, host_header, extensions
 
 
 def _redact_evidence(value: str) -> str:
@@ -541,11 +642,46 @@ class FileDiscovery:
         if inspect.isawaitable(result):
             await result
 
-    async def _fetch(self, client, url: str, semaphore) -> FetchResult:
+    async def _fetch(
+        self,
+        client,
+        url: str,
+        semaphore,
+        request_timeout: float,
+    ) -> FetchResult:
         start = time.perf_counter()
         try:
             async with semaphore:
-                async with client.stream("GET", url, follow_redirects=False) as response:
+                request_url = url
+                request_headers = None
+                request_extensions = None
+                if not _is_loopback_target(url):
+                    parsed = urlsplit(url)
+                    hostname = parsed.hostname or ""
+                    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+                    try:
+                        async with asyncio.timeout(request_timeout):
+                            address = await _resolve_public_address(hostname, port)
+                    except asyncio.TimeoutError:
+                        return FetchResult(
+                            status_code=None,
+                            content_type=None,
+                            size=0,
+                            elapsed_ms=(time.perf_counter() - start) * 1000,
+                            body=b"",
+                            error="TimeoutException",
+                        )
+                    request_url, host_header, request_extensions = _pinned_request_target(
+                        url, address
+                    )
+                    request_headers = {"Host": host_header}
+                async with client.stream(
+                    "GET",
+                    request_url,
+                    follow_redirects=False,
+                    headers=request_headers,
+                    extensions=request_extensions,
+                ) as response:
                     body = bytearray()
                     truncated = False
                     content_length = response.headers.get("content-length", "")
@@ -599,13 +735,22 @@ class FileDiscovery:
         wordlist_limit: int = DEFAULT_WORDLIST_LIMIT,
     ) -> dict:
         page_url = normalize_origin(target)
+        is_local_target = _is_loopback_target(page_url)
         wordlist_limit = min(max(int(wordlist_limit), 1), MAX_WORDLIST_ENTRIES)
         rate = min(max(float(requests_per_second), 0.5), 5)
         timeout = min(max(float(timeout), 1), 15)
         concurrency = min(max(int(concurrency), 1), 5)
-        entries = _wordlist_entries(wordlist, wordlist_limit)
+        entries = (
+            _wordlist_entries(wordlist, wordlist_limit)
+            if is_local_target
+            else []
+        )
         if verify_endpoints and not gateway_target:
             raise ValueError("A Gateway target is required when endpoint verification is enabled.")
+        if verify_endpoints and not is_local_target:
+            raise ValueError("Gateway endpoint verification is limited to loopback targets.")
+        if verify_endpoints and gateway_target and not _is_loopback_target(gateway_target):
+            raise ValueError("Gateway endpoint verification is limited to loopback targets.")
         gateway_origin = normalize_origin(gateway_target) if verify_endpoints and gateway_target else None
         limits = httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency)
         async with httpx.AsyncClient(
@@ -620,7 +765,7 @@ class FileDiscovery:
             request_lock = asyncio.Lock()
             next_request = [0.0]
             execution_limit_seconds = MAX_EXECUTION_SECONDS
-            if wordlist_limit > DEFAULT_WORDLIST_LIMIT:
+            if is_local_target and wordlist_limit > DEFAULT_WORDLIST_LIMIT:
                 execution_limit_seconds = min(
                     MAX_CONFIGURABLE_EXECUTION_SECONDS,
                     max(MAX_EXECUTION_SECONDS, math.ceil(wordlist_limit / rate) + 10),
@@ -647,7 +792,12 @@ class FileDiscovery:
                     requests_made[0] += 1
                 try:
                     async with asyncio.timeout(max(0, deadline - time.monotonic())):
-                        result = await self._fetch(client, url, semaphore)
+                        result = await self._fetch(
+                            client,
+                            url,
+                            semaphore,
+                            timeout,
+                        )
                         if result.error:
                             requests_failed[0] += 1
                         return result
@@ -656,15 +806,23 @@ class FileDiscovery:
                     requests_failed[0] += 1
                     return FetchResult(None, None, 0, 0, b"", error="ExecutionLimitExceeded")
 
-            baseline_task = asyncio.create_task(limited_fetch(page_url))
-            calibration_url = urljoin(page_url, f".microscan-missing-{uuid.uuid4().hex}")
-            calibration_task = asyncio.create_task(limited_fetch(calibration_url))
-            baseline, calibration = await asyncio.gather(baseline_task, calibration_task)
-            generic_signature = (
-                calibration.signature_for(calibration_url)
-                if calibration.status_code is not None
-                else None
-            )
+            if is_local_target:
+                baseline_task = asyncio.create_task(limited_fetch(page_url))
+                calibration_url = urljoin(
+                    page_url, f".microscan-missing-{uuid.uuid4().hex}"
+                )
+                calibration_task = asyncio.create_task(limited_fetch(calibration_url))
+                baseline, calibration = await asyncio.gather(
+                    baseline_task, calibration_task
+                )
+                generic_signature = (
+                    calibration.signature_for(calibration_url)
+                    if calibration.status_code is not None
+                    else None
+                )
+            else:
+                baseline = await limited_fetch(page_url)
+                generic_signature = None
             scripts = []
             endpoints = {}
             page_sources = []
@@ -891,19 +1049,23 @@ class FileDiscovery:
                     endpoint_url = item["url"]
                     try:
                         parsed_endpoint = urlsplit(endpoint_url)
-                        endpoint_origin = (
-                            normalize_origin(
-                                urlunsplit(
-                                    (
-                                        parsed_endpoint.scheme,
-                                        parsed_endpoint.netloc,
-                                        "",
-                                        "",
-                                        "",
-                                    )
+                        candidate_origin = (
+                            urlunsplit(
+                                (
+                                    parsed_endpoint.scheme,
+                                    parsed_endpoint.netloc,
+                                    "",
+                                    "",
+                                    "",
                                 )
-                            ).rstrip("/")
+                            )
                             if parsed_endpoint.scheme and parsed_endpoint.netloc
+                            else None
+                        )
+                        endpoint_origin = (
+                            normalize_origin(candidate_origin).rstrip("/")
+                            if candidate_origin
+                            and _is_loopback_target(candidate_origin)
                             else None
                         )
                     except ValueError:
