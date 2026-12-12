@@ -81,6 +81,80 @@ function getStoredWordlist() {
     : stored
 }
 
+function mergeScanStage(stages, incoming) {
+  const index = stages.findIndex((stage) => stage.stage === incoming.stage)
+  if (index < 0) return [...stages, incoming]
+  return stages.map((stage, stageIndex) =>
+    stageIndex === index ? incoming : stage
+  )
+}
+
+function getScanStatusLabel(status) {
+  return {
+    running: 'Đang chạy',
+    completed: 'Hoàn tất',
+    failed: 'Thất bại',
+    cancelled: 'Đã hủy',
+  }[status] ?? status
+}
+
+async function consumeScanEvents(response, onEvent) {
+  const reader = response.body?.getReader()
+  if (!reader) throw new Error('Không nhận được luồng tiến trình quét.')
+  const decoder = new TextDecoder()
+  let buffer = ''
+  const handleBlock = (block) => {
+    const dataLine = block.split('\n').find((line) => line.startsWith('data: '))
+    if (dataLine) onEvent(JSON.parse(dataLine.slice(6)))
+  }
+
+  while (true) {
+    const { done, value } = await reader.read()
+    buffer += decoder.decode(value ?? new Uint8Array(), { stream: !done })
+    const blocks = buffer.split('\n\n')
+    buffer = blocks.pop() ?? ''
+    blocks.forEach(handleBlock)
+    if (done) break
+  }
+  if (buffer.trim()) handleBlock(buffer)
+}
+
+function applyScanRecord(record, setters) {
+  const payload = record.report ?? null
+  const target = record.target || payload?.target || ''
+  const stages = payload?.discovery_stages ?? record.stages ?? []
+  setters.setSelectedScanId(record.scan_id)
+  setters.setScanResults(payload?.results ?? [])
+  setters.setScanResultsTarget(target)
+  setters.setScanDiscoveryResults(payload?.discovery_results ?? [])
+  setters.setFileDiscoveryResults(payload?.discovery_results ?? [])
+  setters.setFileDiscoverySummary(payload?.discovery_summary ?? {})
+  setters.setFileDiscoveryError(payload?.discovery_errors?.file_discovery ?? '')
+  setters.setScanStages(stages)
+  setters.setUnscannedOrigins(getUnscannedOrigins(stages, target))
+  setters.setSelectedUnscannedOrigin('')
+  setters.setFindings(payload?.findings ?? [])
+  setters.setSelectedFinding(null)
+  setters.setEndpointAssessments(payload?.endpoint_assessments ?? [])
+  setters.setRateLimitAssessments(payload?.rate_limit_assessments ?? [])
+  setters.setBolaAssessments(payload?.bola_assessments ?? [])
+  setters.setBolaBaselines(payload?.bola_baselines ?? [])
+  setters.setBolaActiveTests(payload?.bola_active_tests ?? [])
+  setters.setGatewayBypass(payload?.gateway_bypass ?? {
+    status: record.status === 'cancelled' ? 'cancelled' : 'not_run',
+    services: [],
+  })
+  setters.setSummary(payload?.summary ?? (
+    record.status === 'running' ? { scan_status: 'running' } : {}
+  ))
+  setters.setLoading(record.status === 'running')
+  setters.setError(record.error
+    ? localizeErrorText(record.error)
+    : record.status === 'cancelled'
+      ? 'Lượt quét đã dừng trước khi có báo cáo đầy đủ.'
+      : '')
+}
+
 export function SidebarNavigation({ activePage, onNavigate }) {
   return (
     <List sx={{ px: 1 }}>
@@ -1589,7 +1663,11 @@ function App() {
   )
   const [gatewayBypassPortStart, setGatewayBypassPortStart] = useState('8000')
   const [gatewayBypassPortEnd, setGatewayBypassPortEnd] = useState('8100')
-  const scanAbortController = useRef(null)
+  const scanSessionRef = useRef(null)
+  const selectedScanRef = useRef(null)
+  const activeScanRef = useRef(null)
+  const scanRecordsRef = useRef(new Map())
+  const scanWatchersRef = useRef(new Map())
   const [searchQuery, setSearchQuery] = useState('')
   const [scanResults, setScanResults] = useState([])
   const [scanResultsTarget, setScanResultsTarget] = useState('')
@@ -1607,6 +1685,8 @@ function App() {
   const [summary, setSummary] = useState({})
   const [selectedFinding, setSelectedFinding] = useState(null)
   const [scanCount, setScanCount] = useState(0)
+  const [scanHistory, setScanHistory] = useState([])
+  const [selectedScanId, setSelectedScanId] = useState('')
   const [reportDownloadError, setReportDownloadError] = useState('')
   const [activePage, setActivePage] = useState('Dashboard')
   const [loading, setLoading] = useState(false)
@@ -1637,6 +1717,30 @@ function App() {
   const [discoveryCategoryFilter, setDiscoveryCategoryFilter] = useState('actionable')
   const [apiMapCategory, setApiMapCategory] = useState('actionable')
   const [statusFilter, setStatusFilter] = useState('')
+
+  const scanReportSetters = useMemo(() => ({
+    setSelectedScanId,
+    setScanResults,
+    setScanResultsTarget,
+    setScanDiscoveryResults,
+    setFileDiscoveryResults,
+    setFileDiscoverySummary,
+    setFileDiscoveryError,
+    setScanStages,
+    setUnscannedOrigins,
+    setSelectedUnscannedOrigin,
+    setFindings,
+    setSelectedFinding,
+    setEndpointAssessments,
+    setRateLimitAssessments,
+    setBolaAssessments,
+    setBolaBaselines,
+    setBolaActiveTests,
+    setGatewayBypass,
+    setSummary,
+    setLoading,
+    setError,
+  }), [])
 
   const refreshWordlists = useCallback(async () => {
     try {
@@ -1715,6 +1819,239 @@ function App() {
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
   }, [activePage])
+
+  const clearSelectedScan = useCallback(() => {
+    selectedScanRef.current = null
+    activeScanRef.current = null
+    setSelectedScanId('')
+    setScanResults([])
+    setScanResultsTarget('')
+    setScanDiscoveryResults([])
+    setFileDiscoveryResults([])
+    setFileDiscoverySummary({})
+    setFileDiscoveryError('')
+    setScanStages([])
+    setUnscannedOrigins([])
+    setSelectedUnscannedOrigin('')
+    setFindings([])
+    setSelectedFinding(null)
+    setEndpointAssessments([])
+    setRateLimitAssessments([])
+    setBolaAssessments([])
+    setBolaBaselines([])
+    setBolaActiveTests([])
+    setGatewayBypass({ status: 'not_run', services: [] })
+    setSummary({})
+    setLoading(false)
+  }, [])
+
+  const updateScanHistoryRecord = useCallback((record) => {
+    scanRecordsRef.current.set(record.scan_id, record)
+    setScanHistory((current) => {
+      const next = current.filter((item) => item.scan_id !== record.scan_id)
+      next.push(record)
+      next.sort((left, right) => right.created_at.localeCompare(left.created_at))
+      return next
+    })
+    setScanCount(scanRecordsRef.current.size)
+  }, [])
+
+  const handleScanEvent = useCallback((event, newScan = false) => {
+    if (event.session_id) {
+      if (scanSessionRef.current && scanSessionRef.current !== event.session_id) {
+        if (event.type !== 'started') return
+        scanWatchersRef.current.forEach((controller) => controller.abort())
+        scanWatchersRef.current.clear()
+        scanRecordsRef.current.clear()
+        setScanHistory([])
+        setScanCount(0)
+        clearSelectedScan()
+      }
+      scanSessionRef.current = event.session_id
+    }
+
+    if (event.type === 'started') {
+      const existing = scanRecordsRef.current.get(event.scan_id) ?? {}
+      const record = {
+        ...existing,
+        scan_id: event.scan_id,
+        session_id: event.session_id,
+        target: event.target ?? existing.target ?? '',
+        status: 'running',
+        created_at: existing.created_at ?? new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        stages: existing.stages ?? [],
+      }
+      updateScanHistoryRecord(record)
+      selectedScanRef.current = event.scan_id
+      activeScanRef.current = event.scan_id
+      setSelectedScanId(event.scan_id)
+      applyScanRecord(record, scanReportSetters)
+      if (newScan) setActivePage('Reports')
+      return
+    }
+
+    const existing = scanRecordsRef.current.get(event.scan_id)
+    if (!existing) return
+    if (event.type === 'progress') {
+      const record = {
+        ...existing,
+        updated_at: new Date().toISOString(),
+        stages: mergeScanStage(existing.stages ?? [], event),
+      }
+      updateScanHistoryRecord(record)
+      if (selectedScanRef.current === event.scan_id) {
+        setScanStages(record.stages)
+      }
+      return
+    }
+
+    if (event.type === 'complete') {
+      const status = event.payload?.summary?.scan_status === 'cancelled'
+        ? 'cancelled'
+        : event.status_code === 200 ? 'completed' : 'failed'
+      const record = {
+        ...existing,
+        status,
+        status_code: event.status_code,
+        updated_at: new Date().toISOString(),
+        report: event.payload,
+        stages: event.payload?.discovery_stages ?? existing.stages ?? [],
+      }
+      updateScanHistoryRecord(record)
+      if (activeScanRef.current === event.scan_id) activeScanRef.current = null
+      if (selectedScanRef.current === event.scan_id) {
+        applyScanRecord(record, scanReportSetters)
+      }
+      if (status === 'failed') {
+        setError(localizeErrorText(event.payload?.detail || `HTTP ${event.status_code}`))
+      }
+      return
+    }
+
+    if (event.type === 'error') {
+      const record = {
+        ...existing,
+        status: 'failed',
+        status_code: event.status_code,
+        error: event.detail,
+        updated_at: new Date().toISOString(),
+      }
+      updateScanHistoryRecord(record)
+      if (activeScanRef.current === event.scan_id) activeScanRef.current = null
+      if (selectedScanRef.current === event.scan_id) {
+        applyScanRecord(record, scanReportSetters)
+      }
+    }
+  }, [clearSelectedScan, scanReportSetters, updateScanHistoryRecord])
+
+  const connectToScan = useCallback(async (scanId) => {
+    if (scanWatchersRef.current.has(scanId)) return
+    const controller = new AbortController()
+    scanWatchersRef.current.set(scanId, controller)
+    try {
+      const response = await fetch(
+        `${apiBaseUrl}/scans/${encodeURIComponent(scanId)}/events`,
+        { signal: controller.signal },
+      )
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null)
+        throw new Error(payload?.detail || `HTTP ${response.status}`)
+      }
+      await consumeScanEvents(response, (event) => handleScanEvent(event))
+    } catch (caughtError) {
+      if (caughtError.name !== 'AbortError' && selectedScanRef.current === scanId) {
+        setError(localizeErrorText(caughtError.message) || 'Không thể khôi phục tiến trình scan.')
+      }
+    } finally {
+      if (scanWatchersRef.current.get(scanId) === controller) {
+        scanWatchersRef.current.delete(scanId)
+      }
+    }
+  }, [handleScanEvent])
+
+  const selectScan = useCallback(async (scanId, navigate = false) => {
+    if (!scanId) return
+    selectedScanRef.current = scanId
+    setSelectedScanId(scanId)
+    try {
+      const response = await fetch(`${apiBaseUrl}/scans/${encodeURIComponent(scanId)}`)
+      const record = await response.json()
+      if (!response.ok) throw new Error(record?.detail || `HTTP ${response.status}`)
+      if (record.session_id !== scanSessionRef.current) return
+      updateScanHistoryRecord({
+        ...scanRecordsRef.current.get(scanId),
+        ...record,
+      })
+      if (record.status === 'running') activeScanRef.current = scanId
+      applyScanRecord(record, scanReportSetters)
+      if (navigate) setActivePage('Reports')
+      if (record.status === 'running') connectToScan(scanId)
+    } catch (caughtError) {
+      setError(localizeErrorText(caughtError.message) || 'Không thể tải báo cáo scan.')
+    }
+  }, [connectToScan, scanReportSetters, updateScanHistoryRecord])
+
+  useEffect(() => {
+    let active = true
+    let sessionInitialized = false
+    const scanWatchers = scanWatchersRef.current
+
+    const refreshScanHistory = async () => {
+      try {
+        const response = await fetch(`${apiBaseUrl}/scans`)
+        const payload = await response.json()
+        if (!response.ok) throw new Error(payload?.detail || `HTTP ${response.status}`)
+        if (!active) return
+
+        const sessionChanged = scanSessionRef.current !== null
+          && scanSessionRef.current !== payload.session_id
+        if (sessionChanged) {
+          scanWatchersRef.current.forEach((controller) => controller.abort())
+          scanWatchersRef.current.clear()
+          clearSelectedScan()
+          selectedScanRef.current = null
+          activeScanRef.current = null
+          sessionInitialized = false
+        }
+        scanSessionRef.current = payload.session_id
+        const scans = Array.isArray(payload.scans) ? payload.scans : []
+        scanRecordsRef.current = new Map(scans.map((record) => [record.scan_id, record]))
+        setScanHistory(scans)
+        setScanCount(scans.length)
+        setError('')
+
+        if (
+          !sessionInitialized
+          || (selectedScanRef.current && !scanRecordsRef.current.has(selectedScanRef.current))
+          || (!selectedScanRef.current && scans.length > 0)
+        ) {
+          sessionInitialized = true
+          if (scans[0]) {
+            await selectScan(scans[0].scan_id, true)
+          } else {
+            clearSelectedScan()
+          }
+        } else if (selectedScanRef.current) {
+          const selected = scanRecordsRef.current.get(selectedScanRef.current)
+          if (selected?.status === 'running') connectToScan(selected.scan_id)
+        }
+      } catch (caughtError) {
+        if (active) {
+          setError(localizeErrorText(caughtError.message) || 'Không thể tải lịch sử scan.')
+        }
+      }
+    }
+
+    refreshScanHistory()
+    const interval = window.setInterval(refreshScanHistory, 3000)
+    return () => {
+      active = false
+      window.clearInterval(interval)
+      scanWatchers.forEach((controller) => controller.abort())
+      scanWatchers.clear()
+    }
+  }, [clearSelectedScan, connectToScan, selectScan])
 
   const navigateToPage = (page) => {
     setActivePage(page)
@@ -1802,8 +2139,7 @@ function App() {
     setLoading(true)
     setError('')
     setScanStages([])
-    const controller = new AbortController()
-    scanAbortController.current = controller
+    let scanId = null
 
     try {
       const scanParams = new URLSearchParams({
@@ -1839,7 +2175,6 @@ function App() {
       }
       const response = await fetch(
         `${apiBaseUrl}/scan?${scanParams.toString()}`,
-        { signal: controller.signal }
       )
 
       if (!response.ok) {
@@ -1847,118 +2182,47 @@ function App() {
         throw new Error(payload?.detail || `HTTP ${response.status}`)
       }
 
-      const reader = response.body?.getReader()
-      if (!reader) throw new Error('Không nhận được luồng tiến trình quét.')
-      const decoder = new TextDecoder()
-      let buffer = ''
       let completed = null
       let streamError = null
-
-      const handleEvent = (block) => {
-        const dataLine = block.split('\n').find((line) => line.startsWith('data: '))
-        if (!dataLine) return
-        const event = JSON.parse(dataLine.slice(6))
-        if (event.type === 'progress') {
-          setScanStages((current) => {
-            const index = current.findIndex((stage) => stage.stage === event.stage)
-            if (index < 0) return [...current, event]
-            return current.map((stage, stageIndex) =>
-              stageIndex === index ? event : stage
-            )
-          })
-        } else if (event.type === 'complete') {
-          completed = event
-        } else if (event.type === 'error') {
+      await consumeScanEvents(response, (event) => {
+        if (event.type === 'started') scanId = event.scan_id
+        handleScanEvent(event, true)
+        if (event.type === 'complete') completed = event
+        if (event.type === 'error') {
           streamError = new Error(event.detail || `HTTP ${event.status_code}`)
         }
-      }
-
-      while (true) {
-        const { done, value } = await reader.read()
-        buffer += decoder.decode(value ?? new Uint8Array(), { stream: !done })
-        const blocks = buffer.split('\n\n')
-        buffer = blocks.pop() ?? ''
-        blocks.forEach(handleEvent)
-        if (done) break
-      }
-      if (buffer.trim()) handleEvent(buffer)
+      })
       if (streamError) throw streamError
       if (!completed) throw new Error('Lượt quét kết thúc trước khi trả về báo cáo.')
 
-      const payload = completed.payload
-      setScanStages(payload.discovery_stages ?? [])
-      setUnscannedOrigins(
-        getUnscannedOrigins(payload.discovery_stages ?? [], scanTarget),
-      )
-      setSelectedUnscannedOrigin('')
-      setScanResults(payload.results ?? [])
-      setScanResultsTarget(scanTarget)
-      setScanDiscoveryResults(payload.discovery_results ?? [])
-      setFileDiscoveryResults(payload.discovery_results ?? [])
-      setFileDiscoverySummary(payload.discovery_summary ?? {})
-      setFileDiscoveryError(payload.discovery_errors?.file_discovery ?? '')
-      setFindings(payload.findings ?? [])
-      setSelectedFinding(null)
-      setEndpointAssessments(payload.endpoint_assessments ?? [])
-      setRateLimitAssessments(payload.rate_limit_assessments ?? [])
-      setBolaAssessments(payload.bola_assessments ?? [])
-      setBolaBaselines(payload.bola_baselines ?? [])
-      setBolaActiveTests(payload.bola_active_tests ?? [])
-      setGatewayBypass(payload.gateway_bypass ?? { status: 'not_run', services: [] })
-      setSummary(payload.summary ?? {})
-      setScanCount((count) => count + 1)
-      setActivePage('Reports')
       if (completed.status_code !== 200) {
-        throw new Error(payload?.detail || `HTTP ${completed.status_code}`)
+        setError(localizeErrorText(
+          completed.payload?.detail || `HTTP ${completed.status_code}`,
+        ))
       }
     } catch (caughtError) {
-      if (caughtError.name === 'AbortError') {
-        setError('Lượt quét đã dừng trước khi có báo cáo đầy đủ.')
-        setScanResults([])
-        setScanResultsTarget('')
-        setScanDiscoveryResults([])
-        setFileDiscoveryResults([])
-        setFileDiscoverySummary({})
-        setFileDiscoveryError('')
-        setFindings([])
-        setEndpointAssessments([])
-        setRateLimitAssessments([])
-        setBolaAssessments([])
-        setBolaBaselines([])
-        setBolaActiveTests([])
-        setGatewayBypass({ status: 'cancelled', services: [] })
-        setSummary({
-          scan_mode: scanMode,
-          scan_status: 'cancelled',
-          overall_conclusion: {
-            code: 'scan_cancelled',
-            label: 'Đã dừng lượt quét',
-            message: 'Lượt quét đã dừng trước khi hoàn tất các phép thử.',
-          },
-          coverage_complete: false,
-          coverage_limitations: ['Lượt quét đã dừng trước khi hoàn tất.'],
-        })
-        setScanStages((current) =>
-          current.map((stage) =>
-            stage.status === 'running'
-              ? { ...stage, status: 'cancelled', detail: 'Lượt quét dừng trước khi bước này hoàn tất.' }
-              : stage
-          )
-        )
-        setUnscannedOrigins([])
-        setSelectedUnscannedOrigin('')
-      } else {
-        setError(localizeErrorText(caughtError.message) || 'Không thể hoàn tất lượt quét.')
-      }
+      setError(localizeErrorText(caughtError.message) || 'Không thể hoàn tất lượt quét.')
     } finally {
-      if (scanAbortController.current === controller) {
-        scanAbortController.current = null
-      }
-      setLoading(false)
+      const current = scanId ? scanRecordsRef.current.get(scanId) : null
+      setLoading(current?.status === 'running')
     }
   }
 
-  const cancelScan = () => scanAbortController.current?.abort()
+  const cancelScan = async () => {
+    const scanId = activeScanRef.current
+    if (!scanId) return
+    try {
+      const response = await fetch(
+        `${apiBaseUrl}/scans/${encodeURIComponent(scanId)}/cancel`,
+        { method: 'POST' },
+      )
+      const record = await response.json()
+      if (!response.ok) throw new Error(record?.detail || `HTTP ${response.status}`)
+      updateScanHistoryRecord(record)
+    } catch (caughtError) {
+      setError(localizeErrorText(caughtError.message) || 'Không thể dừng lượt quét.')
+    }
+  }
 
   const handleDownloadReport = () => {
     try {
@@ -2708,6 +2972,23 @@ function App() {
 
         {activePage === 'Reports' && (
           <Box>
+            {scanHistory.length > 0 && (
+              <FormControl size="small" fullWidth sx={{ mb: 2 }}>
+                <InputLabel id="scan-history-label">Lịch sử scan trong phiên Backend</InputLabel>
+                <Select
+                  labelId="scan-history-label"
+                  value={selectedScanId}
+                  label="Lịch sử scan trong phiên Backend"
+                  onChange={(event) => selectScan(event.target.value)}
+                >
+                  {scanHistory.map((record) => (
+                    <MenuItem key={record.scan_id} value={record.scan_id}>
+                      {record.target} · {getScanStatusLabel(record.status)}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            )}
             <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2 }}>
               <Box
                 component="button"
@@ -2757,7 +3038,7 @@ function App() {
                   </Typography>
                   <Alert severity="info" sx={{ mb: 2 }}>
                     Các Endpoint này được tìm thấy nhưng chưa quét vì tên máy chủ khác với mục tiêu.
-                    Chỉ chọn Endpoint bạn được phép kiểm tra. Lượt quét mới sẽ thay báo cáo hiện tại;
+                    Chỉ chọn Endpoint bạn được phép kiểm tra. Lượt quét mới sẽ tạo báo cáo riêng;
                     mục tiêu đã nhập sẽ không đổi.
                   </Alert>
                   <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>

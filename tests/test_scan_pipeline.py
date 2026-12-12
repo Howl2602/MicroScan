@@ -1,18 +1,26 @@
 import asyncio
 import json
 import os
+import threading
 import unittest
 from unittest.mock import AsyncMock, call, patch
 from urllib.parse import urlsplit
 
 import httpx
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 
 from app.main import (
     RecursiveDiscoveryLimits,
+    SCAN_HISTORY,
+    SCAN_SESSION_ID,
     _authorized_discovered_origins,
     _discovered_same_host_origins,
     app,
+    cancel_scan as cancel_scan_route,
+    get_scan as get_scan_route,
+    scan as scan_route,
+    scan_events as scan_events_route,
 )
 from module.authentication_test import AuthenticationTest
 from module.signin import Signin
@@ -70,7 +78,220 @@ async def scan_file_discovery(target, **kwargs):
 
 class ScanPipelineTests(unittest.TestCase):
     def setUp(self):
+        SCAN_HISTORY.clear()
         self.client = TestClient(app)
+
+    def test_streamed_scans_are_kept_separately_and_can_be_replayed(self):
+        first_report = {
+            "target": "https://first.example",
+            "results": [{"path": "/first"}],
+            "findings": [
+                {
+                    "credentials": "report-secret",
+                    "evidence": "Authorization: Bearer evidence-secret",
+                }
+            ],
+        }
+        second_report = {
+            "target": "https://second.example",
+            "results": [{"path": "/second"}],
+            "findings": [],
+        }
+        with patch(
+            "app.main._run_scan_pipeline", new_callable=AsyncMock
+        ) as run_scan:
+            run_scan.side_effect = [(200, first_report), (200, second_report)]
+            first_response = self.client.get(
+                "/scan",
+                params={"target": first_report["target"], "stream": "true"},
+            )
+            second_response = self.client.get(
+                "/scan",
+                params={"target": second_report["target"], "stream": "true"},
+            )
+
+        first_events = [
+            json.loads(line[6:])
+            for line in first_response.text.splitlines()
+            if line.startswith("data: ")
+        ]
+        second_events = [
+            json.loads(line[6:])
+            for line in second_response.text.splitlines()
+            if line.startswith("data: ")
+        ]
+        first_scan_id = first_events[0]["scan_id"]
+        second_scan_id = second_events[0]["scan_id"]
+        history = self.client.get("/scans").json()
+
+        self.assertEqual(history["session_id"], SCAN_SESSION_ID)
+        self.assertEqual(len(history["scans"]), 2)
+        self.assertNotEqual(first_scan_id, second_scan_id)
+        first_record = self.client.get(f"/scans/{first_scan_id}").json()
+        self.assertEqual(first_record["report"]["results"], first_report["results"])
+        self.assertEqual(
+            first_record["report"]["findings"][0]["credentials"],
+            "[REDACTED]",
+        )
+        self.assertNotIn("report-secret", json.dumps(first_record))
+        self.assertNotIn("evidence-secret", json.dumps(first_record))
+        self.assertEqual(
+            self.client.get(f"/scans/{second_scan_id}").json()["report"]["results"],
+            second_report["results"],
+        )
+        replay = self.client.get(f"/scans/{first_scan_id}/events").text
+        self.assertIn('"type": "complete"', replay)
+        self.assertEqual(run_scan.await_count, 2)
+
+    def test_history_redacts_url_credentials_without_changing_scan_input(self):
+        target = "https://scanner:raw-password@example.test"
+        report = {"target": target, "results": [], "findings": []}
+        with patch(
+            "app.main._run_scan_pipeline", new_callable=AsyncMock
+        ) as run_scan:
+            run_scan.return_value = (200, report)
+            response = self.client.get(
+                "/scan",
+                params={"target": target, "stream": "true"},
+            )
+
+        scan_id = next(
+            json.loads(line[6:])["scan_id"]
+            for line in response.text.splitlines()
+            if line.startswith("data: ")
+        )
+        record = self.client.get(f"/scans/{scan_id}").json()
+        self.assertEqual(run_scan.await_args.args[0], target)
+        self.assertNotIn("raw-password", json.dumps(record))
+        self.assertIn("[REDACTED]@example.test", record["target"])
+
+    def test_stream_disconnect_does_not_cancel_running_scan(self):
+        started = threading.Event()
+        release = threading.Event()
+        finished = threading.Event()
+        report = {"target": "https://example.test", "results": [], "findings": []}
+
+        async def delayed_scan(*args, progress_callback=None, **kwargs):
+            started.set()
+            await progress_callback(
+                {"stage": "Discovery", "status": "running", "detail": "working"}
+            )
+            await asyncio.to_thread(release.wait, 5)
+            await progress_callback(
+                {"stage": "Discovery", "status": "completed", "detail": "done"}
+            )
+            finished.set()
+            return 200, report
+
+        with patch(
+            "app.main._run_scan_pipeline", side_effect=delayed_scan
+        ) as run_scan:
+            async def disconnect_stream():
+                request = Request(
+                    {
+                        "type": "http",
+                        "method": "GET",
+                        "path": "/scan",
+                        "headers": [],
+                        "query_string": b"",
+                        "client": ("testclient", 1),
+                        "server": ("testserver", 80),
+                        "scheme": "http",
+                        "root_path": "",
+                        "http_version": "1.1",
+                    }
+                )
+                response = await scan_route(
+                    request,
+                    target=report["target"],
+                    kiterunner_limit=None,
+                    wordlist_name=None,
+                    wordlist_limit=100,
+                    jwt_allowlist=None,
+                    stream=True,
+                )
+                try:
+                    first_event = await response.body_iterator.__anext__()
+                    scan_id = json.loads(first_event[6:])["scan_id"]
+                    self.assertTrue(await asyncio.to_thread(started.wait, 2))
+                    await response.body_iterator.aclose()
+
+                    record = SCAN_HISTORY[scan_id]
+                    self.assertEqual(record["status"], "running")
+                    self.assertFalse(record["cancel_event"].is_set())
+                    reconnect_response = await scan_events_route(scan_id)
+                    reconnect_iterator = reconnect_response.body_iterator
+                    replayed_start = json.loads(
+                        (await reconnect_iterator.__anext__())[6:]
+                    )
+                    replayed_stage = json.loads(
+                        (await reconnect_iterator.__anext__())[6:]
+                    )
+                    self.assertEqual(replayed_start["scan_id"], scan_id)
+                    self.assertEqual(replayed_stage["stage"], "Discovery")
+                    release.set()
+                    self.assertTrue(await asyncio.to_thread(finished.wait, 2))
+                    terminal_event = await reconnect_iterator.__anext__()
+                    self.assertIn('"type": "complete"', terminal_event)
+                    await reconnect_iterator.aclose()
+                    for _ in range(20):
+                        if record["status"] != "running":
+                            break
+                        await asyncio.sleep(0.01)
+                    self.assertEqual(record["status"], "completed")
+                finally:
+                    release.set()
+
+            asyncio.run(disconnect_stream())
+        self.assertEqual(run_scan.await_count, 1)
+
+    def test_cancel_endpoint_records_user_cancellation(self):
+        started = threading.Event()
+        report = {"target": "https://example.test", "results": [], "findings": []}
+
+        async def waiting_scan(*args, **kwargs):
+            started.set()
+            await asyncio.Event().wait()
+
+        with patch("app.main._run_scan_pipeline", side_effect=waiting_scan):
+            async def cancel_running_scan():
+                request = Request(
+                    {
+                        "type": "http",
+                        "method": "GET",
+                        "path": "/scan",
+                        "headers": [],
+                        "query_string": b"",
+                        "client": ("testclient", 1),
+                        "server": ("testserver", 80),
+                        "scheme": "http",
+                        "root_path": "",
+                        "http_version": "1.1",
+                    }
+                )
+                response = await scan_route(
+                    request,
+                    target=report["target"],
+                    kiterunner_limit=None,
+                    wordlist_name=None,
+                    wordlist_limit=100,
+                    jwt_allowlist=None,
+                    stream=True,
+                )
+                first_event = await response.body_iterator.__anext__()
+                scan_id = json.loads(first_event[6:])["scan_id"]
+                self.assertTrue(await asyncio.to_thread(started.wait, 2))
+                cancel_scan_route(scan_id)
+                terminal_event = await response.body_iterator.__anext__()
+                self.assertIn('"type": "complete"', terminal_event)
+                await response.body_iterator.aclose()
+                return scan_id
+
+            scan_id = asyncio.run(cancel_running_scan())
+
+        record = get_scan_route(scan_id)
+        self.assertEqual(record["status"], "cancelled")
+        self.assertEqual(record["report"]["summary"]["scan_status"], "cancelled")
 
     def test_security_budgets_are_forwarded_to_scan_pipeline(self):
         with patch("app.main._run_scan_pipeline", new_callable=AsyncMock) as run_scan:

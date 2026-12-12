@@ -6,6 +6,8 @@ import re
 import threading
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from uuid import uuid4
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
@@ -32,6 +34,196 @@ from module.pentest_report import build_pentest_report
 from module.signin import LoginConfigurationError, Signin
 
 app = FastAPI(title="MicroScan API", version="1.0.0")
+SCAN_SESSION_ID = str(uuid4())
+SCAN_HISTORY = {}
+
+_SCAN_SENSITIVE_KEY = re.compile(
+    r"(^|_)(password|passwd|secret|credential|credentials|api_key|private_key|"
+    r"access_token|refresh_token|id_token|cookie|set_cookie|authorization|"
+    r"bearer_token|session_token|token)(_|$)",
+    re.IGNORECASE,
+)
+
+
+def _sanitize_scan_history(value):
+    if isinstance(value, dict):
+        sanitized = {}
+        for key, child in value.items():
+            normalized = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", str(key))
+            normalized = re.sub(r"[^a-zA-Z0-9]+", "_", normalized).lower()
+            if (
+                _SCAN_SENSITIVE_KEY.search(normalized)
+                and normalized not in {"token_or_session_detected"}
+                and not normalized.endswith(("_token_detected", "_token_available", "_token_status", "_token_count"))
+            ):
+                sanitized[key] = "[REDACTED]"
+            else:
+                sanitized[key] = _sanitize_scan_history(child)
+        return sanitized
+    if isinstance(value, list):
+        return [_sanitize_scan_history(item) for item in value]
+    if not isinstance(value, str):
+        return value
+
+    return re.sub(
+        r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"
+        r"|(\b(?:authorization|cookie|set-cookie|password|passwd|token|api[_-]?key|"
+        r"private[_-]?key|secret|credential)\s*[:=]\s*)(?:\"[^\"]*\"|'[^']*'|"
+        r"Bearer\s+[^\s,;]+|[^\s,;]+)"
+        r"|\bBearer\s+[A-Za-z0-9._~+/-]+=*"
+        r"|([a-z][a-z0-9+.-]*://)[^/@\s:]+(?::[^/@\s]*)?@"
+        r"|([?&](?:password|passwd|token|access[_-]?token|refresh[_-]?token|"
+        r"api[_-]?key|client[_-]?secret|secret|authorization|cookie)=)[^&#\s]*",
+        lambda match: (
+            "[REDACTED PRIVATE KEY]"
+            if match.group(0).startswith("-----BEGIN")
+            else f"{match.group(1)}[REDACTED]"
+            if match.group(1)
+            else f"Bearer [REDACTED]"
+            if match.group(0).lower().startswith("bearer ")
+            else f"{match.group(2)}[REDACTED]@"
+            if match.group(2)
+            else f"{match.group(3)}[REDACTED]"
+        ),
+        value,
+        flags=re.IGNORECASE,
+    )
+
+
+def _new_scan_record(target, scan_mode):
+    scan_id = str(uuid4())
+    record = {
+        "scan_id": scan_id,
+        "session_id": SCAN_SESSION_ID,
+        "target": _sanitize_scan_history(target),
+        "scan_mode": scan_mode,
+        "status": "running",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "stages": [],
+        "report": None,
+        "error": None,
+        "status_code": None,
+        "task": None,
+        "cancel_event": threading.Event(),
+        "subscribers": set(),
+    }
+    SCAN_HISTORY[scan_id] = record
+    return record
+
+
+def _public_scan_record(record, include_report=False):
+    result = {
+        key: record[key]
+        for key in (
+            "scan_id",
+            "session_id",
+            "target",
+            "scan_mode",
+            "status",
+            "created_at",
+            "updated_at",
+            "stages",
+            "error",
+            "status_code",
+        )
+    }
+    if include_report:
+        result["report"] = record["report"]
+    return _sanitize_scan_history(result)
+
+
+def _publish_scan_event(record, event):
+    safe_event = _sanitize_scan_history(event)
+    record["updated_at"] = datetime.now(timezone.utc).isoformat()
+    if safe_event.get("type") == "progress":
+        stages = record["stages"]
+        stage_index = next(
+            (
+                index
+                for index, stage in enumerate(stages)
+                if stage.get("stage") == safe_event.get("stage")
+            ),
+            None,
+        )
+        if stage_index is None:
+            stages.append(safe_event)
+        else:
+            stages[stage_index] = safe_event
+    for subscriber in tuple(record["subscribers"]):
+        subscriber.put_nowait(safe_event)
+
+
+def _scan_terminal_event(record):
+    if record["status"] == "cancelled":
+        return {
+            "type": "complete",
+            "scan_id": record["scan_id"],
+            "session_id": SCAN_SESSION_ID,
+            "status_code": 200,
+            "payload": record["report"],
+        }
+    if record["report"] is not None:
+        return {
+            "type": "complete",
+            "scan_id": record["scan_id"],
+            "session_id": SCAN_SESSION_ID,
+            "status_code": record["status_code"] or 200,
+            "payload": record["report"],
+        }
+    return {
+        "type": "error",
+        "scan_id": record["scan_id"],
+        "session_id": SCAN_SESSION_ID,
+        "status_code": record["status_code"] or 500,
+        "detail": record["error"] or "Scan failed.",
+    }
+
+
+def _cancelled_scan_report(record):
+    stages = [
+        {
+            **stage,
+            **(
+                {
+                    "status": "cancelled",
+                    "detail": "Scan cancelled before this stage completed.",
+                }
+                if stage.get("status") == "running"
+                else {}
+            ),
+        }
+        for stage in record["stages"]
+    ]
+    return {
+        "target": record["target"],
+        "discovery_target": record["target"],
+        "security_target": record["target"],
+        "results": [],
+        "summary": {
+            "scan_mode": record["scan_mode"],
+            "scan_status": "cancelled",
+            "overall_conclusion": {
+                "code": "scan_cancelled",
+                "label": "Scan cancelled",
+                "message": "The scan was cancelled before it completed.",
+            },
+            "coverage_complete": False,
+            "coverage_limitations": ["The scan was cancelled before it completed."],
+        },
+        "findings": [],
+        "test_results": [],
+        "endpoint_assessments": [],
+        "bola_assessments": [],
+        "bola_baselines": [],
+        "bola_active_tests": [],
+        "rate_limit_assessments": [],
+        "gateway_bypass": {"status": "cancelled", "services": []},
+        "discovery_results": [],
+        "discovery_summary": {},
+        "discovery_stages": stages,
+        "discovery_errors": {},
+    }
 
 
 @dataclass(frozen=True)
@@ -3141,6 +3333,140 @@ async def file_discovery(request: FileDiscoveryRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+async def _stream_scan_record(record):
+    queue = asyncio.Queue()
+    record["subscribers"].add(queue)
+    try:
+        yield {
+            "type": "started",
+            "scan_id": record["scan_id"],
+            "session_id": SCAN_SESSION_ID,
+            "target": record["target"],
+        }
+        for stage in list(record["stages"]):
+            yield stage
+        if record["status"] != "running":
+            yield _scan_terminal_event(record)
+            return
+        while True:
+            event = await queue.get()
+            yield event
+            if event.get("type") in {"complete", "error"}:
+                return
+    finally:
+        record["subscribers"].discard(queue)
+
+
+async def _execute_scan_record(record, scan_arguments):
+    async def progress(event):
+        _publish_scan_event(record, {"type": "progress", **event})
+
+    scan_target = scan_arguments.pop("target")
+    try:
+        status_code, payload = await _run_scan_pipeline(
+            scan_target,
+            scan_arguments["num"],
+            scan_arguments["auto_jwt_local_lab"],
+            progress_callback=progress,
+            scope_origins=scan_arguments["scope_origins"],
+            scan_mode=record["scan_mode"],
+            cancel_event=record["cancel_event"],
+            gateway_bypass_port_start=scan_arguments["gateway_bypass_port_start"],
+            gateway_bypass_port_end=scan_arguments["gateway_bypass_port_end"],
+            rate_limit_testing=scan_arguments["rate_limit_testing"],
+            jwt_testing=scan_arguments["jwt_testing"],
+            bola_testing=scan_arguments["bola_testing"],
+            gateway_bypass_testing=scan_arguments["gateway_bypass_testing"],
+            wordlist_name=scan_arguments["wordlist_name"],
+            wordlist_limit=scan_arguments["wordlist_limit"],
+            kiterunner_wordlist=scan_arguments["kiterunner_wordlist"],
+            jwt_allowlist=scan_arguments["jwt_allowlist"],
+            jwt_endpoint_budget=scan_arguments["jwt_endpoint_budget"],
+            bola_request_budget=scan_arguments["bola_request_budget"],
+            rate_limit_request_budget=scan_arguments["rate_limit_request_budget"],
+        )
+        record["status_code"] = status_code
+        record["report"] = _sanitize_scan_history(payload)
+        record["status"] = "completed" if status_code == 200 else "failed"
+        _publish_scan_event(record, _scan_terminal_event(record))
+    except asyncio.CancelledError:
+        record["status"] = "cancelled"
+        record["status_code"] = 200
+        record["report"] = _sanitize_scan_history(_cancelled_scan_report(record))
+        _publish_scan_event(record, _scan_terminal_event(record))
+    except HTTPException as exc:
+        record["status"] = "failed"
+        record["status_code"] = exc.status_code
+        record["error"] = _sanitize_scan_history(str(exc.detail))
+        _publish_scan_event(record, _scan_terminal_event(record))
+    except ValueError as exc:
+        record["status"] = "failed"
+        record["status_code"] = 400
+        record["error"] = _sanitize_scan_history(str(exc))
+        _publish_scan_event(record, _scan_terminal_event(record))
+    except Exception as exc:
+        logger.exception("Scan session failed | scan_id=%s", record["scan_id"])
+        record["status"] = "failed"
+        record["status_code"] = 500
+        record["error"] = _sanitize_scan_history(str(exc))
+        _publish_scan_event(record, _scan_terminal_event(record))
+    finally:
+        record["updated_at"] = datetime.now(timezone.utc).isoformat()
+        record["cancel_event"] = None
+        record["task"] = None
+
+
+@app.get("/scans")
+def list_scans():
+    scans = sorted(
+        SCAN_HISTORY.values(),
+        key=lambda record: record["created_at"],
+        reverse=True,
+    )
+    return {
+        "session_id": SCAN_SESSION_ID,
+        "scans": [_public_scan_record(record) for record in scans],
+    }
+
+
+@app.get("/scans/{scan_id}")
+def get_scan(scan_id: str):
+    record = SCAN_HISTORY.get(scan_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Scan not found in this session.")
+    return _public_scan_record(record, include_report=True)
+
+
+@app.get("/scans/{scan_id}/events")
+async def scan_events(scan_id: str):
+    record = SCAN_HISTORY.get(scan_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Scan not found in this session.")
+
+    async def event_stream():
+        async for event in _stream_scan_record(record):
+            yield f"data: {json.dumps(event)}\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.post("/scans/{scan_id}/cancel")
+def cancel_scan(scan_id: str):
+    record = SCAN_HISTORY.get(scan_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Scan not found in this session.")
+    if record["status"] == "running":
+        record["cancel_event"].set()
+        task = record["task"]
+        if task is not None and not task.done():
+            task.cancel()
+    return _public_scan_record(record)
+
+
 @app.get("/scan")
 async def scan(
     request: Request,
@@ -3209,66 +3535,35 @@ async def scan(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return JSONResponse(status_code=status, content=payload) if status != 200 else payload
 
+    record = _new_scan_record(target, scan_mode)
+    record["task"] = asyncio.create_task(
+        _execute_scan_record(
+            record,
+            {
+                "target": target,
+                "num": num,
+                "auto_jwt_local_lab": auto_jwt_local_lab,
+                "scope_origins": scope_origins,
+                "gateway_bypass_port_start": gateway_bypass_port_start,
+                "gateway_bypass_port_end": gateway_bypass_port_end,
+                "rate_limit_testing": rate_limit_testing,
+                "jwt_testing": jwt_testing,
+                "bola_testing": bola_testing,
+                "gateway_bypass_testing": gateway_bypass_testing,
+                "wordlist_name": wordlist_name,
+                "wordlist_limit": wordlist_limit,
+                "kiterunner_wordlist": kiterunner_wordlist,
+                "jwt_allowlist": parsed_jwt_allowlist,
+                "jwt_endpoint_budget": jwt_endpoint_budget,
+                "bola_request_budget": bola_request_budget,
+                "rate_limit_request_budget": rate_limit_request_budget,
+            },
+        )
+    )
+
     async def event_stream():
-        queue = asyncio.Queue()
-        cancel_event = threading.Event()
-
-        async def progress(event):
-            await queue.put({"type": "progress", **event})
-
-        async def execute():
-            try:
-                status, payload = await _run_scan_pipeline(
-                    target,
-                    num,
-                    auto_jwt_local_lab,
-                    progress,
-                    scope_origins,
-                    scan_mode,
-                    cancel_event,
-                    gateway_bypass_port_start,
-                    gateway_bypass_port_end,
-                    rate_limit_testing,
-                    jwt_testing,
-                    bola_testing,
-                    gateway_bypass_testing,
-                    wordlist_name,
-                    wordlist_limit,
-                    kiterunner_wordlist,
-                    parsed_jwt_allowlist,
-                    jwt_endpoint_budget,
-                    bola_request_budget,
-                    rate_limit_request_budget,
-                )
-                await queue.put(
-                    {"type": "complete", "status_code": status, "payload": payload}
-                )
-            except HTTPException as exc:
-                await queue.put(
-                    {
-                        "type": "error",
-                        "status_code": exc.status_code,
-                        "detail": exc.detail,
-                    }
-                )
-            except ValueError as exc:
-                await queue.put(
-                    {"type": "error", "status_code": 400, "detail": str(exc)}
-                )
-            finally:
-                await queue.put(None)
-
-        task = asyncio.create_task(execute())
-        try:
-            while True:
-                event = await queue.get()
-                if event is None:
-                    break
-                yield f"data: {json.dumps(event)}\n\n"
-        finally:
-            cancel_event.set()
-            if not task.done():
-                task.cancel()
+        async for event in _stream_scan_record(record):
+            yield f"data: {json.dumps(event)}\n\n"
 
     return StreamingResponse(
         event_stream(),
