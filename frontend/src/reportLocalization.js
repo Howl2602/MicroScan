@@ -1,7 +1,12 @@
 const reportTranslations = {
+  automatic: 'Tự động chọn Endpoint phù hợp',
+  automatic_local_lab: 'Tự động chọn Endpoint phù hợp',
+  'Automatic JWT selection is disabled for this scan; enable the JWT authentication module to test eligible endpoints automatically.':
+    'Cách chọn Endpoint tự động đang tắt trong lượt quét này; hãy bật module JWT / Xác thực để kiểm tra các Endpoint đủ điều kiện.',
   confirmed: 'Đã xác nhận',
-  potential: 'Endpoint cần xác minh',
+  potential: 'Lỗ hổng tiềm ẩn',
   inconclusive: 'Chưa đủ thông tin',
+  not_detected: 'Không phát hiện lỗ hổng trong phạm vi kiểm thử',
   not_tested: 'Chưa kiểm tra',
   tested: 'Đã kiểm tra',
   complete: 'Đã kiểm tra đầy đủ',
@@ -97,7 +102,7 @@ const reportTranslations = {
   'unknown content type': 'Không rõ loại nội dung',
   'No response': 'Không có phản hồi',
   Confirmed: 'Đã xác nhận',
-  Potential: 'Endpoint cần xác minh',
+  Potential: 'Lỗ hổng tiềm ẩn',
   Inconclusive: 'Chưa đủ thông tin',
   'Not detected in this test': 'Chưa phát hiện trong lần kiểm tra này',
   'Not implemented': 'Chưa được triển khai',
@@ -126,8 +131,8 @@ const reportTranslations = {
     'Đã quan sát Header giới hạn số yêu cầu, nhưng đợt kiểm tra chưa kích hoạt phản hồi điều tiết.',
   'The response pattern was not sufficient to classify rate-limit behavior.':
     'Mẫu phản hồi chưa đủ để phân loại hành vi giới hạn số yêu cầu.',
-  'The per-scan rate-limit request budget or cancellation stopped the endpoint test before the complete baseline and burst.':
-    'Ngân sách yêu cầu kiểm tra giới hạn của lượt quét hoặc thao tác dừng đã kết thúc phép thử Endpoint trước khi hoàn tất Baseline và đợt yêu cầu.',
+  'The per-Endpoint rate-limit request limit or cancellation stopped the endpoint test before the complete baseline and burst.':
+    'Giới hạn request theo từng Endpoint hoặc thao tác dừng đã kết thúc phép thử Endpoint trước khi hoàn tất Baseline và đợt yêu cầu.',
   'HTTP request failed.': 'Yêu cầu HTTP gặp lỗi.',
   'HTTP client could not complete the test.':
     'HTTP client không thể hoàn tất phép thử.',

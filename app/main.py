@@ -3490,7 +3490,7 @@ async def scan(
     jwt_allowlist: str | None = Query(default=None, max_length=10000),
     jwt_endpoint_budget: int = Query(default=5, ge=1, le=100),
     bola_request_budget: int = Query(default=10, ge=1, le=100),
-    rate_limit_request_budget: int = Query(default=100, ge=1, le=1000),
+    rate_limit_request_budget: int = Query(default=20, ge=1, le=1000),
 ):
     kiterunner_wordlist = None
     parsed_jwt_allowlist = None

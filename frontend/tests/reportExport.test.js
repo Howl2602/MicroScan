@@ -48,6 +48,12 @@ test('exports all report sections and keeps the original report unchanged', () =
       severity: 'high',
       confidence: 'medium',
       evidence: { response_body: 'Dữ liệu minh chứng' },
+      request_condition: 'GET /api/items không có credential',
+      execution_status: 'completed',
+      coverage_status: 'tested',
+      manual_verification_steps: ['Đối chiếu chính sách phân quyền của Endpoint.'],
+      confirmation_criteria: ['Hai tài khoản độc lập xác nhận truy cập trái phép.'],
+      rejection_criteria: ['Tài nguyên được chia sẻ hợp lệ.'],
       remediation: {
         root_cause: 'Authorization is missing.',
         actions: ['Enforce object-level authorization.'],
@@ -108,32 +114,34 @@ test('exports all report sections and keeps the original report unchanged', () =
   const original = structuredClone(report)
   const html = createReportHtml(report)
 
-  assert.match(html, /Endpoint cần xác minh/)
+  assert.match(html, /Lỗ hổng tiềm ẩn/)
   assert.match(html, /charset="utf-8"/)
   assert.match(html, /Kết luận chung/)
   assert.match(html, /<th>Dữ liệu<\/th>/)
-  assert.match(html, /Có 1 kết quả cần xem lại\. Endpoint cần xác minh được liệt kê bên dưới; chưa thể khẳng định đây là lỗ hổng\./)
+  assert.match(html, /Có 1 lỗ hổng tiềm ẩn\. Kết quả này chưa được xác nhận là lỗ hổng\./)
   assert.match(html, /Endpoint đã kiểm tra:<\/strong> 3 \/ 4 Endpoint tìm thấy/)
-  assert.match(html, /Các kết quả cần xem lại/)
+  assert.match(html, /Các finding bảo mật/)
   assert.match(html, /Xem chi tiết kỹ thuật và bằng chứng/)
   assert.doesNotMatch(html, /<details class="technical-details" open/)
-  assert.match(html, /Endpoint cần xác minh/)
+  assert.match(html, /Lỗ hổng tiềm ẩn/)
   assert.match(html, /Dữ liệu minh chứng/)
   assert.match(html, /Khuyến nghị khắc phục/)
-  assert.equal((html.match(/<h2>Khuyến nghị khắc phục<\/h2>/g) ?? []).length, 1)
-  assert.match(html, /Lưu ý chung/)
   assert.match(html, /Mức xác nhận/)
   assert.match(html, /Thực thi/)
   assert.match(html, /Phạm vi/)
   assert.match(html, /Mức độ nghiêm trọng/)
   assert.match(html, /Độ tin cậy/)
+  assert.match(html, /Chi tiết từng finding và hướng dẫn xác minh/)
+  assert.match(html, /Các bước tái hiện và xác minh thủ công/)
+  assert.match(html, /Tiêu chí xác nhận lỗ hổng/)
+  assert.match(html, /Tiêu chí bác bỏ nghi vấn/)
   assert.match(html, /Enforce object-level authorization\./)
   assert.match(html, /Verify another user cannot access this object\./)
   assert.match(html, /Ngoài phạm vi kiểm thử/)
   assert.match(html, /Kiểm tra giới hạn số lượng yêu cầu/)
   assert.match(html, /Potential gap in tested burst/)
   assert.match(html, /x-ratelimit-limit/)
-  assert.match(html, /Số yêu cầu đã dùng: 11/)
+  assert.match(html, /Tổng số yêu cầu đã dùng: 11/)
   assert.match(html, /Bằng chứng đầy đủ/)
   assert.match(html, /Kiểm tra quyền truy cập đối tượng chủ động/)
   assert.match(html, /Kiểm tra khả năng truy cập bỏ qua API Gateway/)
@@ -411,8 +419,8 @@ test('localizes finding status, confidence and narrative fields while preserving
   const localized = localizeReportFinding(finding)
 
   assert.equal(localized.name, 'Potential Broken Object Level Authorization (BOLA)')
-  assert.equal(localized.status, 'Endpoint cần xác minh')
-  assert.equal(localized.finding_status, 'Endpoint cần xác minh')
+  assert.equal(localized.status, 'Lỗ hổng tiềm ẩn')
+  assert.equal(localized.finding_status, 'Lỗ hổng tiềm ẩn')
   assert.equal(localized.execution_status, 'Đã hoàn tất')
   assert.equal(localized.coverage_status, 'Đã kiểm tra')
   assert.equal(localized.severity, 'cao')
@@ -423,6 +431,21 @@ test('localizes finding status, confidence and narrative fields while preserving
   assert.equal(finding.status, 'potential')
   assert.equal(finding.confidence, 'medium')
   assert.equal(localized.evidence, evidence)
+})
+
+test('hides internal JWT selection mode identifiers in the exported report', () => {
+  const html = createReportHtml({
+    summary: {
+      jwt_selection_mode: 'automatic',
+      jwt_selection_budgets: [{ mode: 'automatic', used: 2 }],
+    },
+    testResults: [{
+      jwt_selection_mode: 'automatic',
+    }],
+  })
+
+  assert.match(html, /Tự động chọn Endpoint phù hợp/)
+  assert.doesNotMatch(html, /automatic_local_lab|automatic/)
 })
 
 test('redacts sensitive values and embedded credentials without dropping safe report details', () => {

@@ -569,10 +569,10 @@ class Modules:
                 selection_budget["mode"] = selection_mode
                 auto_mode_reason = (
                     "Automatic JWT selection is disabled for this scan; enable the "
-                    "JWT authentication module and confirm local-lab mode."
+                    "JWT authentication module to test eligible endpoints automatically."
                 )
             else:
-                selection_mode = "automatic_local_lab"
+                selection_mode = "automatic"
                 selection_budget["mode"] = selection_mode
                 candidates_by_group = {}
                 for discovery_index, endpoint in enumerate(analyzed):
@@ -939,11 +939,6 @@ class Modules:
                     or (cancellation_event and cancellation_event.is_set())
                     or rate_limit_request_budget <= 0
                 ):
-                    if is_selected and rate_limit_request_budget <= 0:
-                        endpoint["rate_limit_selection_reason"] = (
-                            "Per-scan rate-limit request budget was exhausted before "
-                            "this endpoint could be tested."
-                        )
                     continue
                 rate_limit_tested_count += 1
                 authenticated_headers = (
@@ -956,11 +951,6 @@ class Modules:
                     cancellation_event=cancellation_event,
                     request_budget=rate_limit_request_budget,
                     headers=authenticated_headers,
-                )
-                requests_sent = result.get("request_count", 0)
-                rate_limit_request_budget = max(
-                    rate_limit_request_budget - requests_sent,
-                    0,
                 )
                 endpoint["applicable_tests"] = list(
                     dict.fromkeys(

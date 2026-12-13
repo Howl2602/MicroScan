@@ -753,7 +753,7 @@ class BolaAnalyzerTests(unittest.TestCase):
             report["summary"]["jwt_selection_budgets"],
             [
                 {
-                    "mode": "automatic_local_lab",
+                    "mode": "automatic",
                     "configured": 5,
                     "used": 1,
                     "remaining": 4,

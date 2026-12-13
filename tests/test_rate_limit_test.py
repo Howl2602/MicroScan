@@ -58,7 +58,7 @@ class StubRateLimitTest:
                 kwargs["request_budget"],
             )
         )
-        request_count = min(kwargs["request_budget"], 11)
+        request_count = kwargs["request_budget"]
         return {
             "test_module": "rate_limit",
             "status": "inconclusive",
@@ -106,14 +106,14 @@ class RateLimitTestTests(unittest.TestCase):
         )
 
         self.assertEqual(result["status"], "potential")
-        self.assertEqual(result["request_count"], 11)
-        self.assertEqual(result["test_cases"][0]["status_codes"], [200] * 11)
+        self.assertEqual(result["request_count"], 20)
+        self.assertEqual(result["test_cases"][0]["status_codes"], [200] * 20)
         self.assertEqual(
             result["test_cases"][0]["status_code_distribution"],
-            {200: 11},
+            {200: 20},
         )
         self.assertEqual(result["test_cases"][0]["baseline_request_count"], 3)
-        self.assertEqual(result["test_cases"][0]["burst_request_count"], 8)
+        self.assertEqual(result["test_cases"][0]["burst_request_count"], 17)
         self.assertGreater(result["test_cases"][0]["test_duration_ms"], 0)
         self.assertGreater(result["test_cases"][0]["requests_per_second"], 0)
         self.assertGreater(
@@ -144,10 +144,10 @@ class RateLimitTestTests(unittest.TestCase):
             {"method": "GET", "path": "/api/orders"},
         )
 
-        self.assertEqual(len(requests), 11)
-        self.assertEqual(result["request_count"], 11)
+        self.assertEqual(len(requests), 20)
+        self.assertEqual(result["request_count"], 20)
         self.assertEqual(result["status"], "inconclusive")
-        self.assertEqual(result["test_cases"][0]["status_codes"], [401] * 11)
+        self.assertEqual(result["test_cases"][0]["status_codes"], [401] * 20)
         self.assertIn("authenticated rate-limit behavior remains untested", result["reason"])
         self.assertEqual(
             result["test_cases"][0]["authentication_context"],
@@ -167,10 +167,10 @@ class RateLimitTestTests(unittest.TestCase):
             headers={"Authorization": "Bearer private-test-token"},
         )
 
-        self.assertEqual(len(observed_authorization), 11)
+        self.assertEqual(len(observed_authorization), 20)
         self.assertEqual(
             observed_authorization,
-            ["Bearer private-test-token"] * 11,
+            ["Bearer private-test-token"] * 20,
         )
         self.assertEqual(result["test_cases"][0]["authentication_context"], "authenticated")
         self.assertNotIn("private-test-token", repr(result))
@@ -209,7 +209,7 @@ class RateLimitTestTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "inconclusive")
 
-    def test_request_budget_stops_burst_and_keeps_result_inconclusive(self):
+    def test_request_limit_runs_complete_per_endpoint_burst(self):
         requests = []
 
         def handler(request):
@@ -226,8 +226,8 @@ class RateLimitTestTests(unittest.TestCase):
 
         self.assertEqual(len(requests), 5)
         self.assertEqual(result["request_count"], 5)
-        self.assertEqual(result["status"], "inconclusive")
-        self.assertIn("request budget", result["reason"])
+        self.assertEqual(result["status"], "potential")
+        self.assertIn("complete baseline and burst", result["reason"])
 
     def test_full_mode_selects_all_discovered_safe_get_auth_and_resource_endpoints_on_remote_target(self):
         rate_limit = StubRateLimitTest()
@@ -362,7 +362,7 @@ class RateLimitTestTests(unittest.TestCase):
             )
         )
 
-    def test_full_mode_enforces_scan_wide_request_budget(self):
+    def test_full_mode_applies_request_limit_to_each_endpoint(self):
         rate_limit = StubRateLimitTest()
         modules = Modules(
             authentication_test=StubAuthenticationTest(),
@@ -378,16 +378,14 @@ class RateLimitTestTests(unittest.TestCase):
             endpoints,
             scan_mode="full",
             rate_limit_testing=True,
+            rate_limit_request_budget=20,
         )
 
-        self.assertLessEqual(
-            sum(min(call[3], 11) for call in rate_limit.calls),
-            RateLimitTest.SCAN_REQUEST_BUDGET,
-        )
-        self.assertTrue(
+        self.assertGreater(len(rate_limit.calls), 1)
+        self.assertTrue(all(call[3] == 20 for call in rate_limit.calls))
+        self.assertFalse(
             any(
-                endpoint["rate_limit_selected"]
-                and "budget was exhausted" in endpoint["rate_limit_selection_reason"]
+                "budget was exhausted" in endpoint["rate_limit_selection_reason"]
                 for endpoint in analyzed
             )
         )

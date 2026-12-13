@@ -58,7 +58,19 @@ function escapeHtml(value) {
 }
 
 function formatValue(value) {
-  return escapeHtml(JSON.stringify(value, null, 2) ?? String(value))
+  const localizeSelectionMode = (item) => {
+    if (Array.isArray(item)) return item.map(localizeSelectionMode)
+    if (!item || typeof item !== 'object') return item
+    return Object.fromEntries(
+      Object.entries(item).map(([key, child]) => [
+        key,
+        key === 'jwt_selection_mode' || key === 'mode'
+          ? localizeReportText(child)
+          : localizeSelectionMode(child),
+      ]),
+    )
+  }
+  return escapeHtml(JSON.stringify(localizeSelectionMode(value), null, 2) ?? String(value))
 }
 
 function renderRecords(records, emptyMessage) {
@@ -79,10 +91,12 @@ function renderSummary(summary) {
   )
   if (entries.length === 0) return '<p>Chưa có dữ liệu tóm tắt.</p>'
   return `<table><thead><tr><th>Trường</th><th>Giá trị</th></tr></thead><tbody>${entries
-    .map(
-      ([key, value]) =>
-        `<tr><th scope="row">${escapeHtml(key)}</th><td><pre>${formatValue(value)}</pre></td></tr>`,
-    )
+    .map(([key, value]) => {
+      const displayedValue = key === 'jwt_selection_mode'
+        ? localizeReportText(value)
+        : value
+      return `<tr><th scope="row">${escapeHtml(key)}</th><td><pre>${formatValue(displayedValue)}</pre></td></tr>`
+    })
     .join('')}</tbody></table>`
 }
 
@@ -92,7 +106,7 @@ function getPlainConclusion(summary = {}) {
   const potential = summary.potential_findings ?? 0
   const messages = {
     vulnerabilities_confirmed: `Đã xác nhận ${confirmed} vấn đề. Xem bên dưới để biết Endpoint nào bị ảnh hưởng.`,
-    potential_vulnerabilities_found: `Có ${potential} kết quả cần xem lại. Endpoint cần xác minh được liệt kê bên dưới; chưa thể khẳng định đây là lỗ hổng.`,
+    potential_vulnerabilities_found: `Có ${potential} lỗ hổng tiềm ẩn. Kết quả này chưa được xác nhận là lỗ hổng.`,
     scan_failed: 'Lượt quét gặp lỗi giữa chừng nên kết quả chưa đầy đủ.',
     scan_cancelled: 'Lượt quét đã dừng trước khi xong.',
     inconclusive: 'Phần đã quét chưa thấy vấn đề. Còn phần chưa quét thì chưa thể kết luận.',
@@ -108,9 +122,10 @@ function renderPlainFindings(findings) {
     return '<p>Lượt quét chưa phát hiện vấn đề nào. Kết quả chỉ áp dụng cho phần đã quét.</p>'
   }
   const statusLabels = {
-    confirmed: 'Đã xác nhận',
-    potential: 'Endpoint cần xác minh',
-    inconclusive: 'Chưa đủ thông tin',
+    confirmed: 'Lỗ hổng đã xác nhận',
+    potential: 'Lỗ hổng tiềm ẩn',
+    inconclusive: 'Chưa đủ bằng chứng đánh giá',
+    not_detected: 'Không phát hiện lỗ hổng trong phạm vi kiểm thử',
   }
   const executionLabels = {
     completed: 'Đã hoàn tất',
@@ -138,6 +153,79 @@ function renderPlainFindings(findings) {
       return `<tr><td>${escapeHtml(localizeReportText(record.name ?? 'Vấn đề cần xem xét'))}</td><td>${escapeHtml(findingStatusLabel)}</td><td>${escapeHtml(executionLabels[executionStatus] ?? localizeReportText(executionStatus))}</td><td>${escapeHtml(coverageLabels[coverageStatus] ?? localizeReportText(coverageStatus))}</td><td>${escapeHtml(record.severity ? localizeReportText(record.severity) : 'Chưa xác định')}</td><td>${escapeHtml(record.confidence ? localizeReportText(record.confidence) : 'Chưa xác định')}</td><td>${escapeHtml(location || 'Chưa có thông tin')}</td></tr>`
     })
     .join('')}</tbody></table>`
+}
+
+function renderList(items) {
+  if (!Array.isArray(items) || items.length === 0) {
+    return '<p>Chưa có thông tin.</p>'
+  }
+  return `<ul>${items.map((item) => `<li>${escapeHtml(localizeReportText(item))}</li>`).join('')}</ul>`
+}
+
+function summarizeEvidence(evidence) {
+  if (!evidence || typeof evidence !== 'object') {
+    return 'Chưa ghi nhận bằng chứng dạng có cấu trúc.'
+  }
+  if (Array.isArray(evidence)) {
+    if (evidence.length === 0) return 'Chưa ghi nhận bằng chứng.'
+    return evidence.map((item) => {
+      if (!item || typeof item !== 'object') return String(item)
+      const values = [
+        item.status_code != null ? `Mã trạng thái ${item.status_code}` : null,
+        item.content_type ? `Nội dung ${item.content_type}` : null,
+        item.request_count != null ? `Số request ${item.request_count}` : null,
+        item.test_duration_ms != null ? `Thời lượng ${item.test_duration_ms} ms` : null,
+        item.outcome ? `Kết quả ${item.outcome}` : null,
+      ].filter(Boolean)
+      return values.join('; ') || 'Ghi nhận bằng chứng kỹ thuật có cấu trúc.'
+    }).join(' | ')
+  }
+  const values = [
+    evidence.status_code != null ? `Mã trạng thái ${evidence.status_code}` : null,
+    evidence.content_type ? `Nội dung ${evidence.content_type}` : null,
+    evidence.outcome ? `Kết quả ${evidence.outcome}` : null,
+    evidence.baseline_status ? `Trạng thái Baseline ${evidence.baseline_status}` : null,
+    evidence.status_codes?.length ? `Mã trạng thái đã ghi nhận: ${evidence.status_codes.join(', ')}` : null,
+  ].filter(Boolean)
+  return values.length ? values.join('; ') : 'Đã ghi nhận bằng chứng kỹ thuật có cấu trúc; xem JSON chi tiết nếu cần.'
+}
+
+function renderFindingDetails(findings) {
+  if (!Array.isArray(findings) || findings.length === 0) {
+    return '<p>Không có finding để hiển thị chi tiết.</p>'
+  }
+  return findings.map((finding, index) => {
+    const status = finding.finding_status ?? finding.status
+    const statusLabels = {
+      confirmed: 'Lỗ hổng đã xác nhận',
+      potential: 'Lỗ hổng tiềm ẩn',
+      inconclusive: 'Chưa đủ bằng chứng đánh giá',
+      not_detected: 'Không phát hiện lỗ hổng trong phạm vi kiểm thử',
+    }
+    const severity = finding.severity
+      ? localizeReportText(finding.severity)
+      : 'Chưa xác định'
+    const severityNote = finding.severity_assessment_status === 'assessed'
+      ? 'Mức độ nghiêm trọng đã đánh giá.'
+      : 'Chưa có căn cứ đủ mạnh để gán mức độ nghiêm trọng đã xác nhận.'
+    return `<article><h3>${index + 1}. ${escapeHtml(localizeReportText(finding.name ?? 'Finding'))}</h3>
+      <p><strong>Endpoint:</strong> ${escapeHtml(finding.method ?? 'Chưa ghi nhận')} ${escapeHtml(finding.endpoint ?? 'Chưa ghi nhận')}</p>
+      <p><strong>Mô tả:</strong> ${escapeHtml(localizeReportText(finding.description ?? finding.reason ?? 'Finding mô tả dấu hiệu bảo mật đã được ghi nhận.'))}</p>
+      <p><strong>Mức xác nhận:</strong> ${escapeHtml(statusLabels[status] ?? localizeReportText(status ?? 'Chưa đủ bằng chứng'))}</p>
+      <p><strong>Mức độ nghiêm trọng:</strong> ${escapeHtml(severity)}. ${escapeHtml(severityNote)}</p>
+      <p><strong>Độ tin cậy:</strong> ${escapeHtml(finding.confidence ? localizeReportText(finding.confidence) : 'Chưa xác định')}</p>
+      <p><strong>Bằng chứng phát hiện:</strong> ${escapeHtml(summarizeEvidence(finding.evidence))}</p>
+      <p><strong>Điều kiện kiểm thử đã sử dụng:</strong> ${escapeHtml(localizeReportText(finding.request_condition ?? 'Chưa ghi nhận điều kiện request cụ thể.'))}</p>
+      <p><strong>Trạng thái thực thi:</strong> ${escapeHtml(localizeReportText(finding.execution_status ?? 'completed'))}; <strong>Phạm vi kiểm thử:</strong> ${escapeHtml(localizeReportText(finding.coverage_status ?? 'tested'))}</p>
+      <p><strong>Các bước tái hiện và xác minh thủ công:</strong></p>${renderList(finding.manual_verification_steps)}
+      <p><strong>Tiêu chí xác nhận lỗ hổng:</strong></p>${renderList(finding.confirmation_criteria)}
+      <p><strong>Tiêu chí bác bỏ nghi vấn:</strong></p>${renderList(finding.rejection_criteria)}
+      ${finding.recommendation ? `<p><strong>Hướng dẫn tổng quát:</strong> ${escapeHtml(localizeReportText(finding.recommendation))}</p>` : ''}
+      ${finding.remediation ? `<p><strong>Nguyên nhân có thể:</strong> ${escapeHtml(localizeReportText(finding.remediation.root_cause ?? 'Cần đối chiếu chính sách Endpoint.'))}</p>` : ''}
+      <p><strong>Khuyến nghị khắc phục:</strong></p>${finding.remediation ? `<p><strong>Hành động đề xuất:</strong></p>${renderList(finding.remediation.actions)}<p><strong>Danh sách kiểm thử lại:</strong></p>${renderList(finding.remediation.retest_steps)}<p><strong>Mức ưu tiên xử lý:</strong> ${escapeHtml(localizeReportPriority(finding.remediation.suggested_priority))}</p><p><strong>Giới hạn:</strong> ${escapeHtml(localizeReportText(finding.remediation.limitation ?? 'Cần xác minh với ứng dụng.'))}</p>` : `<p>${escapeHtml(localizeReportText(finding.recommendation ?? 'Cần đối chiếu chính sách với đơn vị vận hành.'))}</p>`}
+      ${finding.evidence ? `<details><summary>Mở chi tiết JSON kỹ thuật của bằng chứng</summary><pre>${formatValue(finding.evidence)}</pre></details>` : ''}
+    </article>`
+  }).join('')
 }
 
 function renderGatewayBypass(report = {}) {
@@ -233,19 +321,20 @@ export function createReportHtml(report) {
     <section class="plain-summary">
       <h2>Kết luận chung</h2>
       <p><strong>Kết luận:</strong> ${escapeHtml(getPlainConclusion(summary))}</p>
+      <p><strong>Tổng phát hiện bảo mật:</strong> ${escapeHtml(summary.total_security_findings ?? ((summary.confirmed_findings ?? 0) + (summary.potential_findings ?? 0)))}</p>
+      <p><strong>Lỗ hổng đã xác nhận:</strong> ${escapeHtml(summary.confirmed_findings ?? 0)}; <strong>Lỗ hổng tiềm ẩn:</strong> ${escapeHtml(summary.potential_findings ?? 0)}; <strong>Chưa đủ bằng chứng:</strong> ${escapeHtml(summary.inconclusive_findings ?? summary.inconclusive_tests ?? 0)}.</p>
       <p><strong>Endpoint đã kiểm tra:</strong> ${escapeHtml(tested)} / ${escapeHtml(discovered)} Endpoint tìm thấy.</p>
       <p>Đã quét ${escapeHtml(tested)} trên ${escapeHtml(discovered)} Endpoint tìm thấy. Phần chưa quét không nằm trong kết quả.</p>
     </section>
-    <section><h2>Các kết quả cần xem lại</h2>${renderPlainFindings(findings)}</section>
+    <section><h2>Các finding bảo mật</h2>${renderPlainFindings(findings)}</section>
+    <section><h2>Chi tiết từng finding và hướng dẫn xác minh</h2>${renderFindingDetails(findings)}</section>
     <details class="technical-details">
       <summary>Xem chi tiết kỹ thuật và bằng chứng</summary>
       <section><h2>Tổng quan và thông tin lần kiểm tra</h2>${renderSummary(summary)}</section>
-      <section><h2>Chi tiết các kết quả, mức độ và bằng chứng</h2>${renderRecords(findings, 'Không ghi nhận kết quả nào.')}</section>
-      <section><h2>Khuyến nghị khắc phục</h2>${renderRemediations(findings)}</section>
       <section><h2>Các bước kiểm tra và thông tin chẩn đoán</h2>${renderRecords(safe.scanStages, 'Không có thông tin về các bước kiểm tra.')}${safe.fileDiscoveryError ? `<p><strong>Lỗi tìm kiếm tệp:</strong> ${escapeHtml(safe.fileDiscoveryError)}</p>` : ''}</section>
       <section><h2>Danh sách Endpoint được tìm thấy và bằng chứng</h2>${renderRecords(safe.discoveryResults, 'Không có thông tin khám phá.')}</section>
       <section><h2>Các trường hợp kiểm tra Endpoint và bằng chứng</h2>${renderRecords(safe.endpointAssessments, 'Không có thông tin kiểm tra Endpoint.')}</section>
-      <section><h2>Kiểm tra giới hạn số lượng yêu cầu</h2><p>Số yêu cầu đã dùng: ${escapeHtml(summary.rate_limit_request_count ?? 0)}; ngân sách còn lại: ${escapeHtml(summary.rate_limit_request_budget_remaining ?? 0)} trên ${escapeHtml(summary.rate_limit_request_budget ?? 100)}.</p>${renderRecords(safe.rateLimitAssessments, 'Không có Endpoint GET phù hợp được kiểm tra giới hạn yêu cầu.')}</section>
+      <section><h2>Kiểm tra giới hạn số lượng yêu cầu</h2><p>Tổng số yêu cầu đã dùng: ${escapeHtml(summary.rate_limit_request_count ?? 0)}. Giới hạn cấu hình: tối đa ${escapeHtml(summary.rate_limit_request_budget ?? 20)} request cho mỗi Endpoint.</p>${renderRecords(safe.rateLimitAssessments, 'Không có Endpoint GET phù hợp được kiểm tra giới hạn yêu cầu.')}</section>
       <section><h2>Đánh giá quyền truy cập đối tượng thụ động và Baseline</h2>${renderRecords(safe.bolaBaselines, 'Không có Baseline.')}${renderRecords(safe.bolaAssessments, 'Không có đánh giá thụ động.')}</section>
       <section><h2>Kiểm tra quyền truy cập đối tượng chủ động</h2>${renderRecords(safe.bolaActiveTests, 'Không có kiểm tra chủ động.')}</section>
       ${renderGatewayBypass(safe.gatewayBypass)}

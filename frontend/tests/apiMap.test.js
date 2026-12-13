@@ -313,7 +313,7 @@ test('Gateway Bypass finding uses its own scope instead of an unrelated endpoint
       onClose: () => {},
     }))
 
-    assert.match(html, /Mức xác nhận finding: Endpoint cần xác minh/)
+    assert.match(html, /Mức xác nhận finding: Lỗ hổng tiềm ẩn/)
     assert.match(html, /API Gateway từ chối yêu cầu không đăng nhập/)
     assert.match(html, /Loại kiểm tra: Kiểm tra truy cập qua API Gateway/)
     assert.doesNotMatch(html, /Untested \/ skipped/)
@@ -403,8 +403,8 @@ test('Potential BOLA keeps its English finding name and shows Vietnamese verific
 
     assert.match(detailHtml, /Potential Broken Object Level Authorization \(BOLA\)/)
     assert.match(detailHtml, /Endpoint có dấu hiệu cho phép người dùng đã xác thực truy cập đối tượng mà họ có thể không được cấp quyền\./)
-    assert.match(detailHtml, /Endpoint cần xác minh/)
-    assert.match(groupsHtml, /1 Endpoint cần xác minh/)
+    assert.match(detailHtml, /Lỗ hổng tiềm ẩn/)
+    assert.match(groupsHtml, /1 Endpoint có lỗ hổng tiềm ẩn/)
     assert.doesNotMatch(groupsHtml, /Endpoint bị ảnh hưởng/)
   } finally {
     await server.close()
@@ -520,7 +520,7 @@ test('Rate-limit finding uses its own scope and localizes the evidence', async (
       onClose: () => {},
     }))
 
-    assert.match(html, /Mức xác nhận finding: Endpoint cần xác minh/)
+    assert.match(html, /Mức xác nhận finding: Lỗ hổng tiềm ẩn/)
     assert.match(html, /không thấy HTTP 429 hoặc phản hồi Retry-After/)
     assert.match(html, /Lưu ý: Kết quả này chưa được xác nhận/)
     assert.match(html, /Loại kiểm tra: Kiểm tra giới hạn số yêu cầu/)

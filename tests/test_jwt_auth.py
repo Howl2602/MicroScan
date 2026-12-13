@@ -2902,6 +2902,13 @@ class PentestReportTests(unittest.TestCase):
         )
         self.assertTrue(remediation["retest_steps"])
         self.assertIn("not a severity assessment", remediation["note"])
+        finding = report["findings"][0]
+        self.assertTrue(finding["manual_verification_steps"])
+        self.assertTrue(finding["confirmation_criteria"])
+        self.assertTrue(finding["rejection_criteria"])
+        self.assertTrue(finding["test_conditions"]["endpoint"])
+        self.assertEqual(finding["severity_assessment_status"], "not_assessed")
+        self.assertEqual(report["summary"]["total_security_findings"], 1)
 
     def test_report_downgrades_confirmed_cases_with_conflict_or_incomplete_evidence(self):
         for evidence_update in (
@@ -3396,7 +3403,7 @@ class ScanContractTests(unittest.TestCase):
         self.assertEqual(payload["summary"]["test_cases_run"], 2)
         self.assertEqual(payload["summary"]["skipped_endpoints"], 1)
         self.assertEqual(payload["summary"]["jwt_unsupported_method_endpoints"], 1)
-        self.assertEqual(payload["summary"]["jwt_selection_mode"], "automatic_local_lab")
+        self.assertEqual(payload["summary"]["jwt_selection_mode"], "automatic")
         self.assertEqual(
             {result["status"] for result in payload["test_results"]},
             {"inconclusive", "skipped"},

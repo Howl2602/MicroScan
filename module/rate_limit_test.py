@@ -10,7 +10,7 @@ from module.signin import LoginConfigurationError, Signin
 class RateLimitTest:
     TEST_MODULE = "rate_limit"
     TIMEOUT_SECONDS = 8
-    SCAN_REQUEST_BUDGET = 100
+    SCAN_REQUEST_BUDGET = 20
     STANDARD_BASELINE_REQUESTS = 3
     STANDARD_BURST_REQUESTS = 8
     FULL_BURST_REQUESTS = 8
@@ -29,18 +29,14 @@ class RateLimitTest:
     ):
         method = str(endpoint.get("method") or "GET").upper()
         path = str(endpoint.get("path") or "/")
-        burst_limit = (
-            self.FULL_BURST_REQUESTS
-            if scan_mode == "full"
-            else self.STANDARD_BURST_REQUESTS
-        )
         baseline_requests = self.STANDARD_BASELINE_REQUESTS
-        configured_request_count = baseline_requests + burst_limit
         request_limit = (
-            configured_request_count
+            self.SCAN_REQUEST_BUDGET
             if request_budget is None
-            else max(min(int(request_budget), configured_request_count), 0)
+            else max(min(int(request_budget), 1000), 0)
         )
+        burst_limit = max(request_limit - baseline_requests, 0)
+        configured_request_count = request_limit
 
         try:
             normalized_target = Signin.normalize_target(target)
@@ -201,7 +197,7 @@ class RateLimitTest:
                 "The response pattern was not sufficient to classify rate-limit behavior."
                 if requests_sent >= configured_request_count
                 else (
-                    "The per-scan rate-limit request budget or cancellation stopped "
+                    "The per-Endpoint rate-limit request limit or cancellation stopped "
                     "the endpoint test before the complete baseline and burst."
                 )
             )

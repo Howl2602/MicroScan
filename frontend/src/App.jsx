@@ -776,9 +776,8 @@ function RateLimitResults({ assessments, summary }) {
         Kiểm tra giới hạn số yêu cầu
       </Typography>
       <Typography color="text.secondary" variant="body2" sx={{ mt: 0.5 }}>
-        Đã dùng {summary?.rate_limit_request_count ?? 0} /{' '}
-        {summary?.rate_limit_request_budget ?? 100} yêu cầu (
-        còn {summary?.rate_limit_request_budget_remaining ?? 0}).
+        Tổng request đã gửi: {summary?.rate_limit_request_count ?? 0}. {' '}
+        Tối đa {summary?.rate_limit_request_budget ?? 20} request cho mỗi Endpoint.
       </Typography>
       {items.length === 0 ? (
         <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
@@ -1101,14 +1100,8 @@ export function FindingDetail({ findings, endpointAssessments, target, onClose }
     : statuses[0] === 'confirmed'
       ? 'Đã xác nhận'
       : statuses[0] === 'potential'
-        ? 'Endpoint cần xác minh'
+        ? 'Lỗ hổng tiềm ẩn'
         : 'Chưa đủ thông tin'
-  const identityEvidence = findings.flatMap((item) => [
-    item.evidence?.identifier_comparison
-      ? { identifier_comparison: item.evidence.identifier_comparison }
-      : null,
-    item.evidence?.owner_identity_evidence ?? null,
-  ]).filter(Boolean)
   const isGatewayBypass = findings.some((item) => item.test_case === 'gateway_bypass')
   const isRateLimit = findings.some((item) => item.test_case === 'controlled_burst')
   const findingStatus = finding.finding_status ?? finding.status
@@ -1117,7 +1110,9 @@ export function FindingDetail({ findings, endpointAssessments, target, onClose }
   const findingStatusLabel = findingStatus === 'confirmed'
     ? 'Đã xác nhận'
     : findingStatus === 'potential'
-      ? 'Endpoint cần xác minh'
+      ? 'Lỗ hổng tiềm ẩn'
+      : findingStatus === 'not_detected'
+        ? 'Không phát hiện lỗ hổng trong phạm vi kiểm thử'
       : localizeReportText(findingStatus)
   const executionStatusLabel = executionStatus === 'completed'
     ? 'Đã hoàn tất'
@@ -1191,6 +1186,9 @@ export function FindingDetail({ findings, endpointAssessments, target, onClose }
         )}
         <Typography variant="body2" color="text.secondary">
           Mức độ nghiêm trọng: {finding.severity ? localizeReportText(finding.severity) : 'Chưa xác định'}.
+          {finding.severity_assessment_status === 'assessed'
+            ? ' Đây là mức độ nghiêm trọng đã đánh giá.'
+            : ' Chưa có căn cứ đủ mạnh để gán mức độ nghiêm trọng đã xác nhận; không mặc định mức dự kiến là mức xác nhận.'}
           {' '}Độ tin cậy: {finding.confidence ? localizeReportText(finding.confidence) : 'Chưa xác định'}.
         </Typography>
         <Typography variant="body2" color="text.secondary">
@@ -1199,13 +1197,57 @@ export function FindingDetail({ findings, endpointAssessments, target, onClose }
             .map((testCase) => localizeReportText(testCase))
             .join(', ') || 'Chưa có thông tin'}
         </Typography>
-        {identityEvidence.length > 0 && (
-          <>
-            <Typography variant="subtitle2" sx={{ mt: 2 }}>So sánh chủ sở hữu / danh tính ghi nhận được</Typography>
-            <Box component="pre" sx={technicalEvidenceStyle}>
-              {JSON.stringify(identityEvidence, null, 2)}
-            </Box>
-          </>
+        <Typography variant="subtitle2" sx={{ mt: 2 }}>Các bước tái hiện và xác minh thủ công</Typography>
+        {findings.map((item, index) => (
+          <Box key={`${item.test_case}-manual-${index}`} sx={{ mb: 1 }}>
+            {(item.manual_verification_steps ?? []).length > 0 ? (
+              <Box component="ol" sx={{ mt: 0.5, mb: 0, pl: 3 }}>
+                {item.manual_verification_steps.map((step, stepIndex) => (
+                  <li key={`${stepIndex}-${step}`}>
+                    <Typography variant="body2" color="text.secondary">
+                      {localizeReportText(step)}
+                    </Typography>
+                  </li>
+                ))}
+              </Box>
+            ) : (
+              <Typography variant="body2" color="text.secondary">
+                Khách hàng cần bổ sung điều kiện request/response, tài khoản kiểm thử hoặc chính sách Endpoint để thực hiện xác minh chính xác.
+              </Typography>
+            )}
+          </Box>
+        ))}
+        {findings.some((item) => (item.confirmation_criteria ?? []).length || (item.rejection_criteria ?? []).length) && (
+          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 1.5, mt: 1 }}>
+            {findings.some((item) => (item.confirmation_criteria ?? []).length) && (
+              <Box>
+                <Typography variant="subtitle2">Tiêu chí xác nhận</Typography>
+                <Box component="ul" sx={{ mt: 0.5, mb: 0, pl: 3 }}>
+                  {findings.flatMap((item) => item.confirmation_criteria ?? []).filter((criterion, index, all) =>
+                    all.indexOf(criterion) === index
+                  ).map((criterion, index) => (
+                    <li key={`${index}-${criterion}`}>
+                      <Typography variant="body2" color="text.secondary">{criterion}</Typography>
+                    </li>
+                  ))}
+                </Box>
+              </Box>
+            )}
+            {findings.some((item) => (item.rejection_criteria ?? []).length) && (
+              <Box>
+                <Typography variant="subtitle2">Tiêu chí bác bỏ nghi vấn</Typography>
+                <Box component="ul" sx={{ mt: 0.5, mb: 0, pl: 3 }}>
+                  {findings.flatMap((item) => item.rejection_criteria ?? []).filter((criterion, index, all) =>
+                    all.indexOf(criterion) === index
+                  ).map((criterion, index) => (
+                    <li key={`${index}-${criterion}`}>
+                      <Typography variant="body2" color="text.secondary">{criterion}</Typography>
+                    </li>
+                  ))}
+                </Box>
+              </Box>
+            )}
+          </Box>
         )}
         {findings.some((item) => item.evidence) && (
           <Box component="details" sx={{ mt: 2 }}>
@@ -1324,7 +1366,7 @@ export function FindingGroups({ findings, onSelect, onCollapse, selectedFinding 
           : statuses[0] === 'confirmed'
             ? 'Đã xác nhận'
             : statuses[0] === 'potential'
-              ? 'Endpoint cần xác minh'
+              ? 'Lỗ hổng tiềm ẩn'
               : 'Chưa đủ thông tin'
         const endpoints = new Set(entries.map(({ finding }) => `${finding.method} ${finding.endpoint}`))
         const assessedSeverity = entries
@@ -1368,7 +1410,7 @@ export function FindingGroups({ findings, onSelect, onCollapse, selectedFinding 
                 />
                 {assessedSeverity && <Chip label={localizeReportPriority(assessedSeverity)} size="small" variant="outlined" />}
                 <Typography component="span" variant="body2" color="text.secondary">
-                  {endpoints.size} Endpoint {statuses.length === 1 && statuses[0] === 'confirmed' ? 'bị ảnh hưởng' : 'cần xác minh'}
+                  {endpoints.size} Endpoint {statuses.length === 1 && statuses[0] === 'confirmed' ? 'bị ảnh hưởng' : statuses.length === 1 && statuses[0] === 'potential' ? 'có lỗ hổng tiềm ẩn' : 'chưa đủ bằng chứng đánh giá'}
                 </Typography>
               </Box>
               <Typography display="block" variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
@@ -1394,7 +1436,7 @@ export function FindingGroups({ findings, onSelect, onCollapse, selectedFinding 
                 >
                   <span>{finding.method} {finding.endpoint}</span>
                   <Chip
-                    label={finding.status === 'confirmed' ? 'Đã xác nhận' : finding.status === 'potential' ? 'Endpoint cần xác minh' : 'Chưa đủ thông tin'}
+                    label={finding.status === 'confirmed' ? 'Đã xác nhận' : finding.status === 'potential' ? 'Lỗ hổng tiềm ẩn' : finding.status === 'not_detected' ? 'Không phát hiện lỗ hổng trong phạm vi kiểm thử' : 'Chưa đủ thông tin'}
                     size="small"
                     color={finding.status === 'confirmed' ? 'error' : 'warning'}
                   />
@@ -1434,8 +1476,8 @@ function ReportOverview({ summary, target, findings, fileDiscoveryError }) {
     Boolean(fileDiscoveryError)
   const conclusion = summary.overall_conclusion
   const conclusionLabels = {
-    vulnerabilities_confirmed: 'Đã xác nhận có vấn đề',
-    potential_vulnerabilities_found: 'Có kết quả cần xem lại',
+    vulnerabilities_confirmed: 'Có lỗ hổng đã xác nhận',
+    potential_vulnerabilities_found: 'Có lỗ hổng tiềm ẩn',
     scan_failed: 'Lượt quét gặp lỗi',
     scan_cancelled: 'Lượt quét đã dừng',
     inconclusive: 'Chưa đủ dữ liệu',
@@ -1452,9 +1494,9 @@ function ReportOverview({ summary, target, findings, fileDiscoveryError }) {
           : 'info'
   const conclusionText = {
     vulnerabilities_confirmed:
-      `Đã xác nhận ${confirmed} vấn đề. Xem bên dưới để biết Endpoint nào bị ảnh hưởng.`,
+      `Đã xác nhận ${confirmed} lỗ hổng. Mức xác nhận áp dụng cho từng Endpoint và điều kiện kiểm thử.`,
     potential_vulnerabilities_found:
-      `Có ${potential} kết quả cần xem lại. Endpoint cần xác minh được liệt kê bên dưới; chưa thể khẳng định đây là lỗ hổng.`,
+      `Có ${potential} lỗ hổng tiềm ẩn. Kết quả này chưa được xác nhận là lỗ hổng.`,
     scan_failed:
       'Lượt quét gặp lỗi giữa chừng nên kết quả chưa đầy đủ.',
     scan_cancelled:
@@ -1481,7 +1523,9 @@ function ReportOverview({ summary, target, findings, fileDiscoveryError }) {
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 1.5 }}>
         {[
           ['Đã xác nhận', confirmed],
-          ['Cần xem lại', potential],
+          ['Lỗ hổng tiềm ẩn', potential],
+          ['Chưa đủ bằng chứng', summary.inconclusive_findings ?? summary.inconclusive_tests ?? 0],
+          ['Không phát hiện trong phạm vi', summary.not_detected_findings ?? summary.not_detected_test_cases ?? 0],
           ['Đã quét / tìm thấy', `${tested ?? 0} / ${discovered ?? 0}`],
         ].map(([label, value]) => (
           <Card key={label} variant="outlined">
@@ -1502,8 +1546,10 @@ function ReportOverview({ summary, target, findings, fileDiscoveryError }) {
 function ExecutiveSummary({ summary }) {
   const conclusion = summary.overall_conclusion
   const metrics = [
-    ['Vấn đề đã xác nhận', summary.confirmed_findings ?? 0],
-    ['Vấn đề cần kiểm tra lại', summary.potential_findings ?? 0],
+    ['Tổng phát hiện bảo mật', summary.total_security_findings ?? ((summary.confirmed_findings ?? 0) + (summary.potential_findings ?? 0))],
+    ['Lỗ hổng đã xác nhận', summary.confirmed_findings ?? 0],
+    ['Lỗ hổng tiềm ẩn', summary.potential_findings ?? 0],
+    ['Trường hợp chưa đủ bằng chứng', summary.inconclusive_findings ?? summary.inconclusive_tests ?? 0],
     ['Endpoint tìm thấy', summary.discovered_endpoints ?? 0],
     ['Endpoint tìm thấy duy nhất', summary.unique_discovery_endpoints ?? 0],
     ['Bản ghi tìm kiếm', summary.discovery_inventory_records ?? summary.discovery_inventory_endpoints ?? 0],
@@ -1659,7 +1705,7 @@ function App() {
     getStoredNumber('microscan-bola-request-budget', 10, 1, 100),
   )
   const [rateLimitRequestBudget, setRateLimitRequestBudget] = useState(() =>
-    getStoredNumber('microscan-rate-limit-request-budget', 100, 1, 1000),
+    getStoredNumber('microscan-rate-limit-request-budget', 20, 1, 1000),
   )
   const [gatewayBypassPortStart, setGatewayBypassPortStart] = useState('8000')
   const [gatewayBypassPortEnd, setGatewayBypassPortEnd] = useState('8100')
@@ -3328,10 +3374,10 @@ function App() {
                   <FormControlLabel disabled={loading} control={<Checkbox checked={selectedModules.rate_limit} onChange={(event) => setSelectedModules((current) => ({ ...current, rate_limit: event.target.checked }))} />} label="Bật trong lượt quét" />
                 </Box>
                 <Box sx={{ maxWidth: 260 }}>
-                  <Typography variant="body2" sx={{ mb: 0.5 }}>Số yêu cầu tối đa mỗi lượt quét</Typography>
+                  <Typography variant="body2" sx={{ mb: 0.5 }}>Số yêu cầu tối đa cho mỗi Endpoint</Typography>
                   <Box component="input" type="number" min="1" max="1000" aria-label="Số yêu cầu giới hạn số yêu cầu tối đa" value={rateLimitRequestBudget} onChange={(event) => { const value = Number(event.target.value); if (Number.isInteger(value) && value >= 1 && value <= 1000) setRateLimitRequestBudget(value) }} sx={{ boxSizing: 'border-box', width: '100%', px: 2, py: 1.5, borderRadius: 1, border: '1px solid #334155', backgroundColor: '#111827', color: '#E5E7EB', fontSize: '1rem' }} />
                   <Typography color="text.secondary" variant="caption" sx={{ display: 'block', mt: 0.75 }}>
-                    1-1.000; mặc định 100
+                    1-1.000; mặc định 20
                   </Typography>
                 </Box>
               </CardContent>

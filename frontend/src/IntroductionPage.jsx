@@ -258,7 +258,7 @@ export default function IntroductionPage() {
         <BulletList items={[
           'JWT / Xác thực: ngân sách Endpoint JWT giới hạn số nhóm Endpoint được ưu tiên khi quét tiêu chuẩn. Danh sách cho phép có thể giới hạn theo phương thức và đường dẫn. Quét đầy đủ không dùng ngưỡng này.',
           'BOLA: ngân sách yêu cầu bổ sung giới hạn số yêu cầu dùng để xem quan hệ đối tượng. Kết quả thụ động chỉ là dấu hiệu, chưa phải lỗ hổng.',
-          'Giới hạn số yêu cầu: số yêu cầu tối đa mỗi lượt quét giới hạn tổng yêu cầu đợt cao và Baseline gửi đến Endpoint đủ điều kiện. Không thấy HTTP 429 trong giới hạn thử nghiệm không chứng minh hệ thống không có giới hạn.',
+          'Giới hạn số yêu cầu: giá trị cấu hình là số yêu cầu tối đa áp dụng cho mỗi Endpoint được kiểm thử. Mỗi Endpoint dùng giá trị cấu hình riêng, mặc định 20 request. Không thấy HTTP 429 trong giới hạn thử nghiệm không chứng minh hệ thống không có giới hạn.',
           'Kiểm tra truy cập qua API Gateway: khoảng cổng chỉ dùng cho quét tiêu chuẩn. Quét đầy đủ quét cổng 1-65.535. Chọn khoảng nhỏ, chỉ trong phạm vi được phép; quét nhiều cổng sẽ lâu hơn.',
           'Tìm API: Tìm tệp giới hạn số đường dẫn trong danh sách và số yêu cầu/lưu lượng. Kiterunner mặc định quét 200 đường dẫn và có thể giới hạn theo danh sách đang chọn. Khi mục tiêu nội bộ tìm thấy nguồn API khác, nguồn mục tiêu dùng đường dẫn tích hợp sẵn của Kiterunner; danh sách cài đặt vẫn dùng cho nguồn API. Thêm hoặc sửa file .txt trong thư mục tìm kiếm/danh sách rồi nhấn Làm mới danh sách.',
           'Chỉ quét mục tiêu mà tổ chức đã cấp phép. Cài đặt không thay đổi phạm vi được phép.',
