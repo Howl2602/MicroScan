@@ -85,6 +85,43 @@ function renderRecords(records, emptyMessage) {
     .join('')}</tbody></table>`
 }
 
+function renderEndpointModuleAssessments(assessments) {
+  const moduleNames = [
+    ['jwt_authentication', 'JWT / Xác thực'],
+    ['bola', 'BOLA'],
+    ['rate_limit', 'Giới hạn số yêu cầu'],
+    ['gateway_bypass', 'Gateway Bypass'],
+  ]
+  if (!Array.isArray(assessments) || assessments.length === 0) {
+    return '<p>Chưa có dữ liệu trạng thái module theo Endpoint.</p>'
+  }
+  return `<table><thead><tr><th>Endpoint</th>${moduleNames
+    .map(([, label]) => `<th>${escapeHtml(label)}</th>`)
+    .join('')}</tr></thead><tbody>${assessments
+    .map((endpoint) => {
+      const location = `${endpoint.method ?? 'Không rõ'} ${endpoint.path ?? '/'}`
+      const cells = moduleNames.map(([name]) => {
+        const state = endpoint.module_assessments?.[name] ?? {}
+        const status = localizeReportText(state.status ?? 'not_tested')
+        const requests = state.request_count > 0
+          ? ` · ${state.request_count} request(s)`
+          : ''
+        const execution = state.execution_status
+          ? `<br><small>Thực thi: ${escapeHtml(localizeReportText(state.execution_status))}</small>`
+          : ''
+        const reason = state.reason
+          ? `<br><small>${escapeHtml(localizeReportText(state.reason))}</small>`
+          : ''
+        const activeStatus = state.active_status
+          ? `<br><small>Active BOLA: ${escapeHtml(localizeReportText(state.active_status))}${state.active_reason ? ` · ${escapeHtml(localizeReportText(state.active_reason))}` : ''}</small>`
+          : ''
+        return `<td>${escapeHtml(status + requests)}${execution}${reason}${activeStatus}</td>`
+      })
+      return `<tr><th scope="row">${escapeHtml(location)}${endpoint.origin ? `<br><small>${escapeHtml(endpoint.origin)}</small>` : ''}</th>${cells.join('')}</tr>`
+    })
+    .join('')}</tbody></table>`
+}
+
 function renderSummary(summary) {
   const entries = Object.entries(summary ?? {}).filter(
     ([key]) => key !== 'coverage_limitations',
@@ -280,8 +317,19 @@ export function createReportHtml(report) {
     : safe.findings
   const target = safe.target || 'Chưa có thông tin'
   const summary = safe.summary ?? {}
-  const discovered = summary.discovered_endpoints ?? summary.total_endpoints ?? 0
-  const tested = summary.tested_endpoints ?? 0
+  const discovered =
+    summary.security_discovered_endpoint_count ??
+    summary.discovered_endpoints ??
+    summary.total_endpoints ??
+    0
+  const tested =
+    summary.security_actually_tested_endpoint_count ??
+    summary.tested_endpoints ??
+    0
+  const eligible =
+    summary.security_eligible_endpoint_count ??
+    summary.security_input_endpoints ??
+    0
   return `<!doctype html>
 <html lang="vi">
 <head>
@@ -324,7 +372,10 @@ export function createReportHtml(report) {
       <p><strong>Tổng phát hiện bảo mật:</strong> ${escapeHtml(summary.total_security_findings ?? ((summary.confirmed_findings ?? 0) + (summary.potential_findings ?? 0)))}</p>
       <p><strong>Lỗ hổng đã xác nhận:</strong> ${escapeHtml(summary.confirmed_findings ?? 0)}; <strong>Lỗ hổng tiềm ẩn:</strong> ${escapeHtml(summary.potential_findings ?? 0)}; <strong>Chưa đủ bằng chứng:</strong> ${escapeHtml(summary.inconclusive_findings ?? summary.inconclusive_tests ?? 0)}.</p>
       <p><strong>Endpoint đã kiểm tra:</strong> ${escapeHtml(tested)} / ${escapeHtml(discovered)} Endpoint tìm thấy.</p>
+      <p><strong>Endpoint đủ điều kiện:</strong> ${escapeHtml(eligible)}; <strong>Endpoint có ít nhất một request kiểm tra bảo mật:</strong> ${escapeHtml(tested)}.</p>
+      <p><strong>Tổng request module bảo mật:</strong> ${escapeHtml(summary.security_module_request_count ?? 0)}.</p>
       <p>Đã quét ${escapeHtml(tested)} trên ${escapeHtml(discovered)} Endpoint tìm thấy. Phần chưa quét không nằm trong kết quả.</p>
+      <p><strong>BOLA requests:</strong> Candidate detail ${escapeHtml(summary.bola_detail_candidate_count ?? 0)}; đủ điều kiện gửi ${escapeHtml(summary.bola_expected_detail_request_count ?? 0)}; baseline ${escapeHtml(summary.bola_baseline_request_count ?? 0)}; detail đã gửi ${escapeHtml(summary.bola_detail_request_count ?? 0)} / ${escapeHtml(summary.bola_configured_detail_request_budget ?? 10)}; tổng thực tế ${escapeHtml(summary.bola_total_request_count ?? 0)}; candidate chưa kiểm tra ${escapeHtml(summary.bola_detail_candidates_not_tested ?? 0)} (do hạn mức: ${escapeHtml(summary.bola_detail_candidates_skipped_by_budget ?? 0)}; thiếu baseline/xác thực: ${escapeHtml(summary.bola_detail_candidates_not_tested_without_auth ?? 0)}; do hủy: ${escapeHtml(summary.bola_detail_candidates_not_tested_due_to_cancellation ?? 0)}). Per-collection safety cap reached on ${escapeHtml(summary.bola_detail_candidate_cap_endpoints ?? 0)} Endpoint(s); at least ${escapeHtml(summary.bola_detail_candidates_beyond_per_endpoint_cap_minimum ?? 0)} extra candidate(s) were not enumerated.</p>
     </section>
     <section><h2>Các finding bảo mật</h2>${renderPlainFindings(findings)}</section>
     <section><h2>Chi tiết từng finding và hướng dẫn xác minh</h2>${renderFindingDetails(findings)}</section>
@@ -333,7 +384,8 @@ export function createReportHtml(report) {
       <section><h2>Tổng quan và thông tin lần kiểm tra</h2>${renderSummary(summary)}</section>
       <section><h2>Các bước kiểm tra và thông tin chẩn đoán</h2>${renderRecords(safe.scanStages, 'Không có thông tin về các bước kiểm tra.')}${safe.fileDiscoveryError ? `<p><strong>Lỗi tìm kiếm tệp:</strong> ${escapeHtml(safe.fileDiscoveryError)}</p>` : ''}</section>
       <section><h2>Danh sách Endpoint được tìm thấy và bằng chứng</h2>${renderRecords(safe.discoveryResults, 'Không có thông tin khám phá.')}</section>
-      <section><h2>Các trường hợp kiểm tra Endpoint và bằng chứng</h2>${renderRecords(safe.endpointAssessments, 'Không có thông tin kiểm tra Endpoint.')}</section>
+      <section><h2>Các trường hợp kiểm tra Endpoint và bằng chứng</h2>${renderRecords((safe.endpointAssessments ?? []).map((endpoint) => Object.fromEntries(Object.entries(endpoint).filter(([key]) => key !== 'module_assessments'))), 'Không có thông tin kiểm tra Endpoint.')}</section>
+      <section><h2>Trạng thái từng module trên từng Endpoint</h2>${renderEndpointModuleAssessments(safe.endpointModuleAssessments)}</section>
       <section><h2>Kiểm tra giới hạn số lượng yêu cầu</h2><p>Tổng số yêu cầu đã dùng: ${escapeHtml(summary.rate_limit_request_count ?? 0)}. Giới hạn cấu hình: tối đa ${escapeHtml(summary.rate_limit_request_budget ?? 20)} request cho mỗi Endpoint.</p>${renderRecords(safe.rateLimitAssessments, 'Không có Endpoint GET phù hợp được kiểm tra giới hạn yêu cầu.')}</section>
       <section><h2>Đánh giá quyền truy cập đối tượng thụ động và Baseline</h2>${renderRecords(safe.bolaBaselines, 'Không có Baseline.')}${renderRecords(safe.bolaAssessments, 'Không có đánh giá thụ động.')}</section>
       <section><h2>Kiểm tra quyền truy cập đối tượng chủ động</h2>${renderRecords(safe.bolaActiveTests, 'Không có kiểm tra chủ động.')}</section>

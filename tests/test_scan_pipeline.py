@@ -16,6 +16,8 @@ from app.main import (
     SCAN_SESSION_ID,
     _authorized_discovered_origins,
     _discovered_same_host_origins,
+    _publish_scan_event,
+    _scan_terminal_event,
     app,
     cancel_scan as cancel_scan_route,
     get_scan as get_scan_route,
@@ -126,7 +128,23 @@ class ScanPipelineTests(unittest.TestCase):
 
         self.assertEqual(history["session_id"], SCAN_SESSION_ID)
         self.assertEqual(len(history["scans"]), 2)
+        self.assertIn("stages", history["scans"][0])
         self.assertNotEqual(first_scan_id, second_scan_id)
+        first_record = SCAN_HISTORY[first_scan_id]
+        terminal_event = _scan_terminal_event(first_record)
+        self.assertIs(terminal_event["payload"], first_record["report"])
+        with patch(
+            "app.main._sanitize_scan_history",
+            side_effect=AssertionError("already-sanitized report was sanitized again"),
+        ):
+            _publish_scan_event(first_record, terminal_event, sanitized=True)
+            public_record = get_scan_route(first_scan_id)
+            public_history = self.client.get(
+                "/scans?include_stages=false"
+            ).json()
+        self.assertIs(public_record["report"], first_record["report"])
+        self.assertEqual(len(public_history["scans"]), 2)
+        self.assertNotIn("stages", public_history["scans"][0])
         first_record = self.client.get(f"/scans/{first_scan_id}").json()
         self.assertEqual(first_record["report"]["results"], first_report["results"])
         self.assertEqual(
@@ -742,6 +760,14 @@ class ScanPipelineTests(unittest.TestCase):
             if line.startswith("data: ")
         ]
         progress = [event for event in events if event["type"] == "progress"]
+        scan_id = events[0]["scan_id"]
+        self.assertTrue(
+            all(
+                event["scan_id"] == scan_id
+                and event["session_id"] == SCAN_SESSION_ID
+                for event in progress
+            )
+        )
         api_complete_index = next(
             index
             for index, event in enumerate(progress)

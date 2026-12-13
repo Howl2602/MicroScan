@@ -9,6 +9,7 @@ const reportTranslations = {
   not_detected: 'Không phát hiện lỗ hổng trong phạm vi kiểm thử',
   not_tested: 'Chưa kiểm tra',
   tested: 'Đã kiểm tra',
+  passive_only: 'Chỉ đánh giá thụ động',
   complete: 'Đã kiểm tra đầy đủ',
   partial: 'Kiểm tra một phần',
   'Partially tested': 'Đã kiểm tra một phần',
@@ -52,6 +53,9 @@ const reportTranslations = {
   valid_token: 'Token hợp lệ',
   expired_token: 'Token hết hạn',
   active_bola_detail: 'Kiểm tra quyền truy cập chi tiết',
+  jwt_authentication: 'JWT / Xác thực',
+  bola: 'BOLA',
+  rate_limit: 'Giới hạn số yêu cầu',
   gateway_bypass: 'Kiểm tra truy cập qua API Gateway',
   controlled_burst: 'Kiểm tra giới hạn số yêu cầu',
   'API Discovery': 'Tìm kiếm API',
@@ -85,6 +89,48 @@ const reportTranslations = {
   'all_eligible': 'Tất cả mục đủ điều kiện',
   'HTTP status': 'Mã HTTP',
   'Rate Limit Testing': 'Kiểm tra giới hạn số yêu cầu',
+  'BOLA Budget Preview': 'Dự kiến ngân sách BOLA',
+  'JWT / Authentication module was not enabled.': 'Module JWT / Xác thực chưa được bật.',
+  'Rate Limit module was not enabled.': 'Module giới hạn số yêu cầu chưa được bật.',
+  'BOLA module was not enabled.': 'Module BOLA chưa được bật.',
+  'Gateway Bypass module was not enabled.': 'Module Gateway Bypass chưa được bật.',
+  'Gateway and direct-backend comparison requests were sent.':
+    'Đã gửi request đối chiếu qua Gateway và trực tiếp đến Backend.',
+  'JWT / Authentication request(s) were sent.': 'Đã gửi request kiểm tra JWT / Xác thực.',
+  'Rate Limit request(s) were sent.': 'Đã gửi request kiểm tra giới hạn số yêu cầu.',
+  'BOLA baseline/detail request(s) were sent.': 'Đã gửi request Baseline hoặc request detail để kiểm tra BOLA.',
+  'Only passive evidence was analyzed; no BOLA request was sent.':
+    'Chỉ phân tích bằng chứng thụ động; không gửi request BOLA.',
+  'Endpoint path does not match a supported BOLA resource type.':
+    'Đường dẫn Endpoint không khớp loại tài nguyên BOLA được hỗ trợ.',
+  'BOLA analysis applies to discovered GET endpoints only.':
+    'Phân tích BOLA chỉ áp dụng cho Endpoint GET được phát hiện.',
+  'Gateway Bypass applies to static GET endpoints only.':
+    'Gateway Bypass chỉ áp dụng cho Endpoint GET tĩnh.',
+  'No comparable Gateway and backend result was recorded for this Endpoint.':
+    'Không ghi nhận kết quả đối chiếu Gateway và Backend cho Endpoint này.',
+  'Endpoint did not meet JWT protected-resource criteria.':
+    'Endpoint không đáp ứng tiêu chí tài nguyên cần xác thực của JWT.',
+  'Endpoint does not match Rate Limit applicability criteria.':
+    'Endpoint không đáp ứng tiêu chí áp dụng của kiểm tra giới hạn số yêu cầu.',
+  'Endpoint was discovered but was not included in the resolved security-test inventory.':
+    'Đã phát hiện Endpoint nhưng không đưa vào danh sách kiểm thử bảo mật đã phân giải.',
+  'Endpoint was excluded from the security test inventory.':
+    'Endpoint bị loại khỏi danh sách kiểm thử bảo mật.',
+  'Endpoint is outside the explicitly configured JWT allowlist.':
+    'Endpoint nằm ngoài danh sách JWT allowlist được cấu hình rõ ràng.',
+  'BOLA endpoint-group selection limit was reached.':
+    'Endpoint chưa được kiểm tra do giới hạn nhóm Endpoint của chế độ quét này.',
+  'BOLA endpoint was not selected for this scan mode.':
+    'Endpoint BOLA chưa được chọn trong chế độ quét này.',
+  'Active BOLA detail checks are limited to local loopback targets; authenticated credentials do not override this guardrail.':
+    'Kiểm tra BOLA chủ động chỉ áp dụng cho mục tiêu loopback nội bộ; thông tin đăng nhập không thể bỏ qua giới hạn an toàn này.',
+  'BOLA analysis used collected evidence only; no BOLA request was sent.':
+    'Phân tích BOLA chỉ sử dụng bằng chứng đã thu thập; không gửi request BOLA.',
+  'Scan cancelled before the authenticated BOLA baseline request.':
+    'Lượt quét bị hủy trước khi gửi request Baseline BOLA đã xác thực.',
+  'Scan cancelled before the BOLA detail request was sent.':
+    'Lượt quét bị hủy trước khi gửi request detail BOLA.',
   'Gateway Bypass did not complete with comparable service evidence.':
     'Bước kiểm tra API Gateway chưa có đủ bằng chứng để so sánh.',
   'Some discovered endpoints were not actually tested.':

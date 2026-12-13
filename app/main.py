@@ -112,7 +112,7 @@ def _new_scan_record(target, scan_mode):
     return record
 
 
-def _public_scan_record(record, include_report=False):
+def _public_scan_record(record, include_report=False, include_stages=True):
     result = {
         key: record[key]
         for key in (
@@ -123,18 +123,19 @@ def _public_scan_record(record, include_report=False):
             "status",
             "created_at",
             "updated_at",
-            "stages",
             "error",
             "status_code",
         )
     }
+    if include_stages:
+        result["stages"] = list(record["stages"])
     if include_report:
         result["report"] = record["report"]
-    return _sanitize_scan_history(result)
+    return result
 
 
-def _publish_scan_event(record, event):
-    safe_event = _sanitize_scan_history(event)
+def _publish_scan_event(record, event, *, sanitized=False):
+    safe_event = event if sanitized else _sanitize_scan_history(event)
     record["updated_at"] = datetime.now(timezone.utc).isoformat()
     if safe_event.get("type") == "progress":
         stages = record["stages"]
@@ -2744,6 +2745,7 @@ async def _run_scan_pipeline(
             scan_failed=True,
             failure_reason="All discovery stages failed before evidence collection.",
             scan_mode=scan_mode,
+            bola_request_budget=bola_request_budget,
             rate_limit_request_budget=rate_limit_request_budget,
         )
         report["summary"]["enabled_modules"] = enabled_modules
@@ -2762,6 +2764,9 @@ async def _run_scan_pipeline(
             "findings": report["findings"],
             "test_results": report["test_results"],
             "endpoint_assessments": report["endpoint_assessments"],
+            "endpoint_module_assessments": report.get(
+                "endpoint_module_assessments", []
+            ),
             "bola_assessments": report["bola_assessments"],
             "bola_baselines": report["bola_baselines"],
             "bola_active_tests": report["bola_active_tests"],
@@ -2842,6 +2847,7 @@ async def _run_scan_pipeline(
             scan_failed=True,
             failure_reason="Security testing failed after discovery.",
             scan_mode=scan_mode,
+            bola_request_budget=bola_request_budget,
             rate_limit_request_budget=rate_limit_request_budget,
         )
         report["summary"]["enabled_modules"] = enabled_modules
@@ -2860,6 +2866,9 @@ async def _run_scan_pipeline(
             "findings": report["findings"],
             "test_results": report["test_results"],
             "endpoint_assessments": report["endpoint_assessments"],
+            "endpoint_module_assessments": report.get(
+                "endpoint_module_assessments", []
+            ),
             "bola_assessments": report["bola_assessments"],
             "bola_baselines": report["bola_baselines"],
             "bola_active_tests": report["bola_active_tests"],
@@ -2897,6 +2906,7 @@ async def _run_scan_pipeline(
     report = build_pentest_report(
         analyzed,
         scan_mode=scan_mode,
+        bola_request_budget=bola_request_budget,
         rate_limit_request_budget=rate_limit_request_budget,
     )
     selected_count = sum(1 for endpoint in analyzed if endpoint.get("jwt_selected"))
@@ -2958,6 +2968,7 @@ async def _run_scan_pipeline(
         analyzed,
         scan_mode=scan_mode,
         gateway_bypass=gateway_bypass,
+        bola_request_budget=bola_request_budget,
         rate_limit_request_budget=rate_limit_request_budget,
     )
     report["summary"]["enabled_modules"] = enabled_modules
@@ -3088,14 +3099,34 @@ async def _run_scan_pipeline(
     }
     unique_discovery_identities = set()
     for endpoint in discovery_results:
-        if not isinstance(endpoint, dict) or endpoint.get("template") or endpoint.get("is_template"):
+        if not isinstance(endpoint, dict):
             continue
         endpoint_url = (
             endpoint.get("resolved_url")
             or endpoint.get("verification_url")
             or endpoint.get("url")
         )
-        method = str(endpoint.get("method") or "").strip().upper()
+        template = endpoint.get("template")
+        if (endpoint.get("is_template") or template) and isinstance(template, str):
+            try:
+                parsed_template = urlsplit(template)
+            except ValueError:
+                parsed_template = None
+            if parsed_template and parsed_template.scheme and parsed_template.netloc:
+                endpoint_url = template
+            elif template.startswith("/"):
+                base_origin = endpoint.get("origin") or security_target
+                if isinstance(base_origin, str):
+                    try:
+                        endpoint_url = urljoin(
+                            f"{base_origin.rstrip('/')}/",
+                            template,
+                        )
+                    except ValueError:
+                        endpoint_url = None
+        method = str(endpoint.get("method") or "UNKNOWN").strip().upper()
+        if not isinstance(endpoint_url, str):
+            continue
         try:
             parsed_endpoint_url = urlsplit(endpoint_url or "")
         except ValueError:
@@ -3105,15 +3136,277 @@ async def _run_scan_pipeline(
             and parsed_endpoint_url.scheme in {"http", "https"}
             and parsed_endpoint_url.netloc
             and parsed_endpoint_url.path not in {"", "/"}
+            and not parsed_endpoint_url.username
+            and not parsed_endpoint_url.password
         ):
+            try:
+                scope_origin = _normalized_scope_origin(
+                    urlunsplit(
+                        (
+                            parsed_endpoint_url.scheme,
+                            parsed_endpoint_url.netloc,
+                            "",
+                            "",
+                            "",
+                        )
+                    )
+                )
+            except (ValueError, HTTPException):
+                continue
+            if scope_origin not in set(authorized_origins):
+                continue
             unique_discovery_identities.add(
                 (
-                    parsed_endpoint_url.scheme.lower(),
-                    parsed_endpoint_url.netloc.lower(),
+                    scope_origin,
                     parsed_endpoint_url.path,
                     method,
                 )
             )
+    module_assessments_by_identity = {
+        (
+            _normalized_scope_origin(item.get("origin"))
+            if item.get("origin")
+            else None,
+            str(item.get("method") or "").upper(),
+            item.get("path"),
+        ): item.get("module_assessments", {})
+        for item in report.get("endpoint_module_assessments", [])
+    }
+    gateway_assessments_by_identity = {}
+    gateway_report = report.get("gateway_bypass") or {}
+    for service in gateway_report.get("services", []):
+        for gateway_endpoint in service.get("endpoints", []):
+            network_scope = gateway_endpoint.get("network_scope") or {}
+            gateway_origin = network_scope.get("gateway_origin")
+            gateway_request_url = (
+                (gateway_endpoint.get("gateway") or {}).get("request") or {}
+            ).get("url")
+            if not gateway_origin and isinstance(gateway_request_url, str):
+                gateway_origin = gateway_request_url
+            try:
+                normalized_gateway_origin = (
+                    _normalized_scope_origin(gateway_origin)
+                    if gateway_origin
+                    else None
+                )
+            except (ValueError, HTTPException):
+                normalized_gateway_origin = None
+            gateway_identity = (
+                normalized_gateway_origin,
+                str(gateway_endpoint.get("method") or "").upper(),
+                gateway_endpoint.get("path"),
+            )
+            gateway_execution_error = any(
+                isinstance(response, dict) and response.get("error")
+                for response in (
+                    (gateway_endpoint.get("gateway") or {}).get("response"),
+                    (gateway_endpoint.get("direct") or {}).get("response"),
+                )
+            )
+            gateway_assessments_by_identity[gateway_identity] = {
+                "status": "tested",
+                "reason": gateway_endpoint.get("reason")
+                or "Gateway and direct-backend comparison requests were sent.",
+                "request_count": 2,
+                "enabled": True,
+                "applicable": True,
+                "coverage_status": "tested",
+                "execution_status": (
+                    "error" if gateway_execution_error else "completed"
+                ),
+            }
+    exclusion_by_identity = {}
+    for exclusion in jwt_inventory_exclusions:
+        try:
+            excluded_url = urlsplit(exclusion.get("url") or "")
+        except ValueError:
+            continue
+        excluded_method = str(exclusion.get("method") or "").upper()
+        if excluded_method and excluded_url.path:
+            try:
+                excluded_origin = (
+                    _normalized_scope_origin(
+                        urlunsplit(
+                            (
+                                excluded_url.scheme,
+                                excluded_url.netloc,
+                                "",
+                                "",
+                                "",
+                            )
+                        )
+                    )
+                    if excluded_url.scheme and excluded_url.netloc
+                    else None
+                )
+            except (ValueError, HTTPException):
+                excluded_origin = None
+            exclusion_by_identity.setdefault(
+                (excluded_origin, excluded_method, excluded_url.path),
+                exclusion.get("reason")
+                or "Endpoint was excluded from the security test inventory.",
+            )
+    gateway_enabled = gateway_bypass_testing
+    endpoint_module_assessments = []
+    for endpoint_origin, path, method in sorted(unique_discovery_identities):
+        identity = (endpoint_origin, method, path)
+        module_assessments = (
+            module_assessments_by_identity.get(identity)
+            or module_assessments_by_identity.get((None, method, path))
+        )
+        exclusion_reason = (
+            exclusion_by_identity.get(identity)
+            or exclusion_by_identity.get((None, method, path))
+        )
+        dynamic_path = bool(re.search(r"\{[^/}]+\}|(?<![\w]):[A-Za-z_$][\w$]*(?=/|$)", path))
+        invalid_api_route = bool(
+            method not in {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
+            or dynamic_path
+            or path == "/"
+            or exclusion_reason
+            and any(
+                marker in exclusion_reason.lower()
+                for marker in (
+                    "not classified as an api route",
+                    "origin root",
+                    "unsupported or unknown discovery method",
+                    "unresolved dynamic template",
+                    "returned http 404",
+                    "returned http 405",
+                    "returned html",
+                )
+            )
+        )
+        endpoint_reason = exclusion_reason or (
+            "Endpoint was discovered but was not included in the resolved security-test inventory."
+        )
+        if not isinstance(module_assessments, dict):
+            module_assessments = {}
+            for module_name in (
+                "jwt_authentication",
+                "bola",
+                "rate_limit",
+            ):
+                enabled = module_name in enabled_modules
+                module_assessments[module_name] = {
+                    "status": (
+                        "not_tested"
+                        if not enabled
+                        else "not_applicable"
+                        if invalid_api_route
+                        else "not_tested"
+                    ),
+                    "reason": (
+                        "Module was not enabled."
+                        if not enabled
+                        else endpoint_reason
+                    ),
+                    "request_count": 0,
+                    "enabled": enabled,
+                    "applicable": enabled and not invalid_api_route,
+                    "coverage_status": (
+                        "not_tested"
+                        if not enabled
+                        else "not_applicable"
+                        if invalid_api_route
+                        else "not_tested"
+                    ),
+                    "execution_status": (
+                        "skipped"
+                        if not enabled or not invalid_api_route
+                        else "not_applicable"
+                    ),
+                }
+        gateway_state = (
+            module_assessments.get("gateway_bypass")
+            or gateway_assessments_by_identity.get(identity)
+        )
+        if not isinstance(gateway_state, dict):
+            gateway_applicable = method == "GET" and not dynamic_path
+            gateway_state = {
+                "status": (
+                    "not_tested"
+                    if not gateway_enabled
+                    else "not_tested"
+                    if gateway_applicable
+                    else "not_applicable"
+                ),
+                "reason": (
+                    "Gateway Bypass module was not enabled."
+                    if not gateway_enabled
+                    else endpoint_reason
+                    if gateway_applicable
+                    else "Gateway Bypass applies to static GET endpoints only."
+                ),
+                "request_count": 0,
+                "enabled": gateway_enabled,
+                "applicable": gateway_applicable,
+                "coverage_status": (
+                    "not_tested"
+                    if not gateway_enabled or gateway_applicable
+                    else "not_applicable"
+                ),
+                "execution_status": (
+                    "skipped"
+                    if not gateway_enabled or gateway_applicable
+                    else "not_applicable"
+                ),
+            }
+        module_assessments["gateway_bypass"] = gateway_state
+        actually_tested = any(
+            item.get("status") == "tested" and item.get("request_count", 0) > 0
+            for item in module_assessments.values()
+            if isinstance(item, dict)
+        )
+        endpoint_module_assessments.append(
+            {
+                "origin": endpoint_origin,
+                "method": method,
+                "path": path,
+                "module_assessments": module_assessments,
+                "actually_tested": actually_tested,
+                "eligible": any(
+                    item.get("enabled")
+                    and item.get("applicable", item.get("status") != "not_applicable")
+                    for item in module_assessments.values()
+                    if isinstance(item, dict)
+                ),
+            }
+        )
+    report["endpoint_module_assessments"] = endpoint_module_assessments
+    report["summary"]["security_discovered_endpoint_count"] = len(
+        endpoint_module_assessments
+    )
+    report["summary"]["security_eligible_endpoint_count"] = sum(
+        1 for item in endpoint_module_assessments if item.get("eligible")
+    )
+    report["summary"]["security_actually_tested_endpoint_count"] = sum(
+        1 for item in endpoint_module_assessments if item.get("actually_tested")
+    )
+    status_counts_by_module = {}
+    for endpoint_assessment in endpoint_module_assessments:
+        for module_name, module_state in endpoint_assessment[
+            "module_assessments"
+        ].items():
+            counts = status_counts_by_module.setdefault(module_name, {})
+            status = module_state.get("status", "not_tested")
+            counts[status] = counts.get(status, 0) + 1
+    report["summary"]["module_endpoint_status_counts"] = status_counts_by_module
+    module_request_counts = {}
+    for endpoint_assessment in endpoint_module_assessments:
+        for module_name, module_state in endpoint_assessment[
+            "module_assessments"
+        ].items():
+            if not isinstance(module_state, dict):
+                continue
+            module_request_counts[module_name] = (
+                module_request_counts.get(module_name, 0)
+                + module_state.get("request_count", 0)
+            )
+    report["summary"]["module_request_counts"] = module_request_counts
+    report["summary"]["security_module_request_count"] = sum(
+        module_request_counts.values()
+    )
     summary.update(
         {
             "scan_mode": scan_mode,
@@ -3156,11 +3449,14 @@ async def _run_scan_pipeline(
             "selected_for_testing_endpoints": sum(
                 1 for endpoint in analyzed if endpoint.get("jwt_selected")
             ),
-            "actually_tested_endpoints": tested_count,
-            "attempted_endpoints": sum(
-                1
-                for endpoint in report.get("endpoint_assessments", [])
-                if endpoint.get("actually_tested")
+            "actually_tested_endpoints": report["summary"].get(
+                "security_actually_tested_endpoint_count",
+                tested_count,
+            ),
+            "jwt_actually_tested_endpoints": tested_count,
+            "attempted_endpoints": report["summary"].get(
+                "security_actually_tested_endpoint_count",
+                tested_count,
             ),
             "discovery_skipped_endpoints": sum(
                 1 for endpoint in discovery_results
@@ -3218,6 +3514,73 @@ async def _run_scan_pipeline(
             },
         }
     )
+    module_coverage_incomplete = any(
+        module_state.get("enabled")
+        and (
+            module_state.get("status") in {"not_tested", "passive_only"}
+            or module_state.get("execution_status") == "error"
+            or module_name == "bola"
+            and (
+                module_state.get("active_status") == "not_tested"
+                or module_state.get("candidate_cap_reached")
+            )
+        )
+        for endpoint_assessment in endpoint_module_assessments
+        for module_name, module_state in endpoint_assessment[
+            "module_assessments"
+        ].items()
+        if isinstance(module_state, dict)
+    )
+    security_module_coverage_complete = bool(
+        enabled_modules
+        and endpoint_module_assessments
+        and summary.get("security_eligible_endpoint_count", 0) > 0
+        and not module_coverage_incomplete
+        and summary.get("scan_status") not in {"failed", "cancelled"}
+        and not summary.get("discovery_errors")
+        and not summary.get("error_tests")
+        and not summary.get("inconclusive_tests")
+        and not summary.get("skipped_tests")
+        and not summary.get("not_implemented_test_cases")
+        and not summary.get("bola_detail_candidates_not_tested")
+        and not summary.get("bola_detail_candidate_cap_endpoints")
+    )
+    summary["security_module_coverage_complete"] = security_module_coverage_complete
+    summary["coverage_complete"] = security_module_coverage_complete
+    if module_coverage_incomplete:
+        limitations = summary.setdefault("coverage_limitations", [])
+        limitation = (
+            "Some enabled module checks were passive-only or were not tested."
+        )
+        if limitation not in limitations:
+            limitations.append(limitation)
+    if (
+        not security_module_coverage_complete
+        and summary.get("overall_conclusion", {}).get("code")
+        == "no_vulnerabilities_detected_in_tested_scope"
+    ):
+        summary["overall_conclusion"] = {
+            "code": "inconclusive",
+            "label": "Inconclusive — Further Testing Required",
+            "message": (
+                "Some enabled module checks were passive-only or were not tested; "
+                "the report cannot conclude that the complete selected scope was tested."
+            ),
+        }
+    elif (
+        security_module_coverage_complete
+        and summary.get("overall_conclusion", {}).get("code") == "inconclusive"
+        and not summary.get("confirmed_findings")
+        and not summary.get("potential_findings")
+    ):
+        summary["overall_conclusion"] = {
+            "code": "no_vulnerabilities_detected_in_tested_scope",
+            "label": "No Vulnerabilities Detected in Tested Scope",
+            "message": (
+                "No vulnerabilities were detected in the completed selected-module "
+                "scope. This is not a claim about endpoints outside that scope."
+            ),
+        }
     logger.info(
         "Scan completed | target=%s | endpoints_found=%d",
         normalized_target,
@@ -3232,6 +3595,7 @@ async def _run_scan_pipeline(
         "findings": report["findings"],
         "test_results": report["test_results"],
         "endpoint_assessments": report["endpoint_assessments"],
+        "endpoint_module_assessments": report["endpoint_module_assessments"],
         "bola_assessments": report["bola_assessments"],
         "bola_baselines": report["bola_baselines"],
         "bola_active_tests": report["bola_active_tests"],
@@ -3359,7 +3723,15 @@ async def _stream_scan_record(record):
 
 async def _execute_scan_record(record, scan_arguments):
     async def progress(event):
-        _publish_scan_event(record, {"type": "progress", **event})
+        _publish_scan_event(
+            record,
+            {
+                **event,
+                "type": "progress",
+                "scan_id": record["scan_id"],
+                "session_id": SCAN_SESSION_ID,
+            },
+        )
 
     scan_target = scan_arguments.pop("target")
     try:
@@ -3388,28 +3760,28 @@ async def _execute_scan_record(record, scan_arguments):
         record["status_code"] = status_code
         record["report"] = _sanitize_scan_history(payload)
         record["status"] = "completed" if status_code == 200 else "failed"
-        _publish_scan_event(record, _scan_terminal_event(record))
+        _publish_scan_event(record, _scan_terminal_event(record), sanitized=True)
     except asyncio.CancelledError:
         record["status"] = "cancelled"
         record["status_code"] = 200
         record["report"] = _sanitize_scan_history(_cancelled_scan_report(record))
-        _publish_scan_event(record, _scan_terminal_event(record))
+        _publish_scan_event(record, _scan_terminal_event(record), sanitized=True)
     except HTTPException as exc:
         record["status"] = "failed"
         record["status_code"] = exc.status_code
         record["error"] = _sanitize_scan_history(str(exc.detail))
-        _publish_scan_event(record, _scan_terminal_event(record))
+        _publish_scan_event(record, _scan_terminal_event(record), sanitized=True)
     except ValueError as exc:
         record["status"] = "failed"
         record["status_code"] = 400
         record["error"] = _sanitize_scan_history(str(exc))
-        _publish_scan_event(record, _scan_terminal_event(record))
+        _publish_scan_event(record, _scan_terminal_event(record), sanitized=True)
     except Exception as exc:
         logger.exception("Scan session failed | scan_id=%s", record["scan_id"])
         record["status"] = "failed"
         record["status_code"] = 500
         record["error"] = _sanitize_scan_history(str(exc))
-        _publish_scan_event(record, _scan_terminal_event(record))
+        _publish_scan_event(record, _scan_terminal_event(record), sanitized=True)
     finally:
         record["updated_at"] = datetime.now(timezone.utc).isoformat()
         record["cancel_event"] = None
@@ -3417,7 +3789,7 @@ async def _execute_scan_record(record, scan_arguments):
 
 
 @app.get("/scans")
-def list_scans():
+def list_scans(include_stages: bool = True):
     scans = sorted(
         SCAN_HISTORY.values(),
         key=lambda record: record["created_at"],
@@ -3425,7 +3797,10 @@ def list_scans():
     )
     return {
         "session_id": SCAN_SESSION_ID,
-        "scans": [_public_scan_record(record) for record in scans],
+        "scans": [
+            _public_scan_record(record, include_stages=include_stages)
+            for record in scans
+        ],
     }
 
 
@@ -3489,7 +3864,7 @@ async def scan(
     gateway_bypass_testing: bool = True,
     jwt_allowlist: str | None = Query(default=None, max_length=10000),
     jwt_endpoint_budget: int = Query(default=5, ge=1, le=100),
-    bola_request_budget: int = Query(default=10, ge=1, le=100),
+    bola_request_budget: int | None = Query(default=None, ge=1, le=100),
     rate_limit_request_budget: int = Query(default=20, ge=1, le=1000),
 ):
     kiterunner_wordlist = None

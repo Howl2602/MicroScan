@@ -158,6 +158,67 @@ test('exports all report sections and keeps the original report unchanged', () =
   assert.deepEqual(report, original)
 })
 
+test('exports module coverage and the Full Scan BOLA request counts', () => {
+  const html = createReportHtml({
+    summary: {
+      security_discovered_endpoint_count: 3,
+      security_eligible_endpoint_count: 2,
+      security_actually_tested_endpoint_count: 1,
+      bola_baseline_request_count: 2,
+      bola_detail_request_count: 2,
+      bola_detail_candidate_count: 6,
+      bola_expected_detail_request_count: 6,
+      bola_configured_detail_request_budget: 100,
+      bola_total_request_count: 4,
+      bola_detail_candidates_skipped_by_budget: 4,
+      bola_detail_candidates_not_tested: 4,
+      bola_detail_candidate_cap_endpoints: 1,
+      bola_detail_candidates_beyond_per_endpoint_cap_minimum: 1,
+    },
+    endpointModuleAssessments: [{
+      origin: 'http://127.0.0.1:8085',
+      method: 'GET',
+      path: '/api/orders',
+      actually_tested: true,
+      module_assessments: {
+        jwt_authentication: {
+          status: 'not_tested',
+          reason: 'JWT / Authentication module was not enabled.',
+          request_count: 0,
+          enabled: false,
+        },
+        bola: {
+          status: 'passive_only',
+          reason: 'Only passive evidence was analyzed; no BOLA request was sent.',
+          request_count: 0,
+          enabled: true,
+        },
+        rate_limit: {
+          status: 'not_applicable',
+          reason: 'Endpoint does not match Rate Limit applicability criteria.',
+          request_count: 0,
+          enabled: true,
+        },
+        gateway_bypass: {
+          status: 'tested',
+          reason: 'Gateway and direct-backend comparison requests were sent.',
+          request_count: 2,
+          enabled: true,
+        },
+      },
+    }],
+  })
+
+  assert.match(html, /Endpoint đủ điều kiện:<\/strong> 2/)
+  assert.match(html, /Endpoint có ít nhất một request kiểm tra bảo mật:<\/strong> 1/)
+  assert.match(html, /Candidate detail 6; đủ điều kiện gửi 6; baseline 2; detail đã gửi 2 \/ 100; tổng thực tế 4/)
+  assert.match(html, /Per-collection safety cap reached on 1 Endpoint\(s\); at least 1 extra candidate\(s\) were not enumerated/)
+  assert.match(html, /Trạng thái từng module trên từng Endpoint/)
+  assert.match(html, /Chỉ đánh giá thụ động/)
+  assert.match(html, /Không áp dụng/)
+  assert.match(html, /Gateway Bypass/)
+})
+
 test('finding detail renders one remediation heading for the section', async () => {
   const server = await createServer({
     configFile: fileURLToPath(new URL('../vite.config.js', import.meta.url)),

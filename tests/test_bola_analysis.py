@@ -1185,6 +1185,172 @@ class BolaAnalyzerTests(unittest.TestCase):
         self.assertTrue(analyzed[0]["test_results"])
         self.assertEqual(analyzed[1]["test_results"], [])
 
+    def test_full_bola_selection_includes_same_route_group_without_changing_standard(self):
+        endpoints = [
+            endpoint(
+                "GET",
+                path,
+                captured_evidence([identifier(1, path="$.orders[0]")]),
+            )
+            for path in ("/api/orders", "/api/orders/1", "/api/orders/2")
+        ]
+        session = {
+            "available": False,
+            "reason": "No authenticated session is available.",
+            "discovery": {},
+            "headers": None,
+        }
+        with patch.dict(os.environ, {}, clear=True), patch.object(
+            AuthenticationTest,
+            "prepare_authenticated_session",
+            return_value=session,
+        ), patch.object(
+            AuthenticationTest,
+            "get_cached_authenticated_headers",
+            return_value=None,
+        ):
+            full = Modules().analyze_endpoints(
+                "http://127.0.0.1:8085",
+                [dict(item) for item in endpoints],
+                jwt_testing=False,
+                bola_testing=True,
+                scan_mode="full",
+            )
+            standard = Modules().analyze_endpoints(
+                "http://127.0.0.1:8085",
+                [dict(item) for item in endpoints],
+                jwt_testing=False,
+                bola_testing=True,
+                scan_mode="standard",
+            )
+
+        self.assertEqual(sum(item["bola_selected"] for item in full), 3)
+        self.assertEqual(sum(item["bola_selected"] for item in standard), 2)
+
+    def test_full_bola_budget_defaults_to_one_hundred_without_changing_standard(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(Modules._active_bola_request_budget(None, "full"), 100)
+            self.assertEqual(
+                Modules._active_bola_request_budget(None, "standard"),
+                10,
+            )
+
+    def test_full_bola_budget_is_allocated_round_robin_and_counts_baseline_separately(self):
+        endpoints = [
+            endpoint(
+                "GET",
+                path,
+                captured_evidence([identifier(1, path=f"$.{resource}[0]")]),
+            )
+            for path, resource in (
+                ("/api/orders", "orders"),
+                ("/api/users", "users"),
+            )
+        ]
+        session = {
+            "available": True,
+            "reason": "Authenticated session available.",
+            "discovery": {},
+            "headers": {"Authorization": "Bearer test-token"},
+        }
+        sent_paths = []
+        progress = []
+
+        def fake_active_bola(**kwargs):
+            collection = kwargs["collection_path"]
+            candidates = [
+                f"{collection}/{candidate_id}" for candidate_id in range(1, 4)
+            ]
+            if kwargs["budget_state"]["configured"] == 0:
+                return [
+                    {
+                        "test_type": "active_bola_detail",
+                        "method": "GET",
+                        "path": path,
+                        "route_template": f"{collection}/{{id}}",
+                        "baseline_status": "complete",
+                        "selected": False,
+                        "sent": False,
+                        "outcome": "not_attempted",
+                        "reason": "The BOLA-specific request budget is exhausted.",
+                    }
+                    for path in candidates
+                ]
+            path = candidates[kwargs["candidate_offset"]]
+            sent_paths.append(path)
+            return [
+                {
+                    "test_type": "active_bola_detail",
+                    "method": "GET",
+                    "path": path,
+                    "route_template": f"{collection}/{{id}}",
+                    "baseline_status": "complete",
+                    "selected": True,
+                    "sent": True,
+                    "outcome": "request_sent",
+                    "assessment": "not_detected",
+                    "request_budget": {
+                        "configured": kwargs["budget_state"]["configured"],
+                        "used": 1,
+                        "remaining": 0,
+                    },
+                }
+            ]
+
+        with patch.dict(os.environ, {}, clear=True), patch.object(
+            AuthenticationTest,
+            "prepare_authenticated_session",
+            return_value=session,
+        ), patch.object(
+            AuthenticationTest,
+            "get_cached_authenticated_headers",
+            return_value=session["headers"],
+        ), patch.object(
+            AuthenticationTest,
+            "_active_bola_test_results",
+            side_effect=fake_active_bola,
+        ):
+            analyzed = Modules().analyze_endpoints(
+                "http://127.0.0.1:8085",
+                endpoints,
+                jwt_testing=False,
+                bola_testing=True,
+                auto_jwt_local_lab=True,
+                scan_mode="full",
+                bola_request_budget=2,
+                progress_callback=progress.append,
+            )
+
+        self.assertEqual(sent_paths, ["/api/orders/1", "/api/users/1"])
+        preview = next(
+            item for item in progress if item["stage"] == "BOLA Budget Preview"
+        )
+        self.assertEqual(preview["expected_detail_requests"], 6)
+        self.assertTrue(preview["detail_budget_warning"])
+        report = build_pentest_report(
+            analyzed,
+            scan_mode="full",
+            bola_request_budget=2,
+        )
+        self.assertEqual(report["summary"]["bola_baseline_request_count"], 2)
+        self.assertEqual(report["summary"]["bola_detail_request_count"], 2)
+        self.assertEqual(report["summary"]["bola_total_request_count"], 4)
+        self.assertEqual(report["summary"]["bola_expected_detail_request_count"], 6)
+        self.assertEqual(
+            report["summary"]["bola_detail_candidates_skipped_by_budget"],
+            4,
+        )
+        self.assertEqual(
+            report["summary"]["security_actually_tested_endpoint_count"],
+            2,
+        )
+        self.assertTrue(
+            all(
+                item["module_assessments"]["bola"]["status"] == "tested"
+                for item in report["endpoint_assessments"]
+            )
+        )
+
     def test_active_bola_does_not_send_without_authenticated_baseline(self):
         response = httpx.Response(
             200,
@@ -1220,6 +1386,37 @@ class BolaAnalyzerTests(unittest.TestCase):
         self.assertFalse(results[0]["response_received"])
         self.assertEqual(results[0]["baseline_status"], "unavailable")
         self.assertIn("Authenticated session is unavailable", results[0]["reason"])
+
+    def test_active_bola_reports_candidates_beyond_per_collection_safety_cap(self):
+        evidence = captured_evidence(
+            [
+                identifier(index, path=f"$.orders[{index - 1}]")
+                for index in range(1, 26)
+            ]
+        )
+        routes = [
+            {
+                "collection_path": "/api/orders",
+                "template": f"/api/orders/{suffix}/{{id}}",
+                "placeholder": "{id}",
+            }
+            for suffix in ("", "items", "history", "events", "archive")
+        ]
+        results = AuthenticationTest()._active_bola_test_results(
+            target="http://127.0.0.1:8085",
+            collection_path="/api/orders",
+            resource_type="order",
+            route_templates=routes,
+            responses={},
+            authenticated_evidence=evidence,
+            authenticated_headers=None,
+            budget_state={"configured": 0, "used": 0},
+        )
+
+        self.assertEqual(len(results), 100)
+        self.assertTrue(all(item["candidate_cap_exceeded"] for item in results))
+        self.assertTrue(all(item["candidate_cap_limit"] == 100 for item in results))
+        self.assertTrue(all(not item["sent"] for item in results))
 
     def test_active_bola_without_owner_identity_remains_potential(self):
         response = httpx.Response(

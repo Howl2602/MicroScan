@@ -993,6 +993,9 @@ class AuthenticationTest:
         authenticated_evidence,
         authenticated_headers,
         budget_state,
+        candidate_offset=0,
+        candidate_limit=None,
+        cancellation_event=None,
     ):
         from module.bola_analysis import BolaAnalyzer
 
@@ -1053,6 +1056,8 @@ class AuthenticationTest:
                     observed_ids.append(identifier["value"])
 
         candidates = []
+        candidate_paths = set()
+        candidate_cap_exceeded = False
         for identifier in sorted(
             observed_ids,
             key=lambda value: (value in baseline_ids, observed_ids.index(value)),
@@ -1063,8 +1068,12 @@ class AuthenticationTest:
                 candidate_path = route["template"].replace(
                     route["placeholder"], quote(identifier, safe="")
                 )
-                if any(item["path"] == candidate_path for item in candidates):
+                if candidate_path in candidate_paths:
                     continue
+                if len(candidates) >= self.MAX_ACTIVE_BOLA_CANDIDATES:
+                    candidate_cap_exceeded = True
+                    break
+                candidate_paths.add(candidate_path)
                 candidates.append(
                     {
                         "method": "GET",
@@ -1074,9 +1083,7 @@ class AuthenticationTest:
                         "baseline_status": baseline_status,
                     }
                 )
-                if len(candidates) >= self.MAX_ACTIVE_BOLA_CANDIDATES:
-                    break
-            if len(candidates) >= self.MAX_ACTIVE_BOLA_CANDIDATES:
+            if candidate_cap_exceeded:
                 break
 
         if not candidates:
@@ -1118,12 +1125,19 @@ class AuthenticationTest:
                 }
             ]
 
+        candidates = candidates[candidate_offset:]
+        if candidate_limit is not None:
+            candidates = candidates[:candidate_limit]
         results = []
         for candidate in candidates:
+            cancelled = bool(
+                cancellation_event and cancellation_event.is_set()
+            )
             selected = (
                 isinstance(authenticated_headers, dict)
                 and baseline_status in {"complete", "partial"}
                 and budget_state["used"] < budget_state["configured"]
+                and not cancelled
             )
             if not isinstance(authenticated_headers, dict):
                 reason = "Authenticated session is unavailable; no detail request was sent."
@@ -1133,6 +1147,9 @@ class AuthenticationTest:
                     "Authenticated collection baseline is unavailable; comparison would "
                     "not be reliable."
                 )
+                outcome = "not_attempted"
+            elif cancelled:
+                reason = "Scan cancelled before the BOLA detail request was sent."
                 outcome = "not_attempted"
             elif not selected:
                 reason = "The BOLA-specific request budget is exhausted."
@@ -1157,6 +1174,8 @@ class AuthenticationTest:
                 "finding_status": "inconclusive",
                 "coverage_status": "not_tested",
                 "baseline_status": candidate["baseline_status"],
+                "candidate_cap_limit": self.MAX_ACTIVE_BOLA_CANDIDATES,
+                "candidate_cap_exceeded": candidate_cap_exceeded,
                 "identifier_comparison": (
                     "out_of_observed_baseline"
                     if candidate["identifier_out_of_baseline"]

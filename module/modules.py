@@ -217,7 +217,7 @@ class Modules:
         return budget
 
     @staticmethod
-    def _active_bola_request_budget(configured_budget=None):
+    def _active_bola_request_budget(configured_budget=None, scan_mode="standard"):
         if configured_budget is not None:
             budget = int(configured_budget)
             if not 1 <= budget <= _MAX_CONFIGURED_JWT_ENDPOINTS:
@@ -227,7 +227,11 @@ class Modules:
             return budget
         raw = os.environ.get("MICROSCAN_BOLA_REQUEST_BUDGET", "").strip()
         if not raw:
-            return _DEFAULT_ACTIVE_BOLA_REQUEST_BUDGET
+            return (
+                100
+                if scan_mode == "full"
+                else _DEFAULT_ACTIVE_BOLA_REQUEST_BUDGET
+            )
         try:
             budget = int(raw)
         except ValueError as exc:
@@ -501,7 +505,10 @@ class Modules:
         )
         active_bola_budget = (
             {
-                "configured": self._active_bola_request_budget(bola_request_budget),
+                "configured": self._active_bola_request_budget(
+                    bola_request_budget,
+                    scan_mode,
+                ),
                 "used": 0,
             }
             if active_bola_enabled
@@ -689,7 +696,7 @@ class Modules:
                 endpoint.get("path"),
             )
             group = (identity[0], self._automatic_route_group(identity[1]))
-            if group in selected_bola_groups:
+            if group in selected_bola_groups and scan_mode != "full":
                 continue
             if bola_limit is not None and len(selected_bola_groups) >= bola_limit:
                 break
@@ -830,7 +837,8 @@ class Modules:
                 }
                 resource_route = BolaAnalyzer._resource_route(endpoint)
                 if (
-                    active_bola_budget is not None
+                    scan_mode != "full"
+                    and active_bola_budget is not None
                     and resource_route
                     and resource_route["is_collection"]
                     and resource_route["resource_type"]
@@ -973,6 +981,7 @@ class Modules:
                 cached_headers = (
                     self.authentication_test.get_cached_authenticated_headers(target)
                 )
+                full_bola_contexts = []
                 if progress_callback:
                     progress_callback(
                         {
@@ -980,7 +989,7 @@ class Modules:
                             "status": "running",
                             "detail": (
                                 f"Collecting authenticated evidence from "
-                                f"{len(selected_bola_endpoints)} selected endpoint group(s)."
+                                f"{len(selected_bola_endpoints)} selected endpoint(s)."
                             ),
                         }
                     )
@@ -1006,7 +1015,26 @@ class Modules:
                         )
                     )
                     if BolaAnalyzer._response_evidence(endpoint) is None:
-                        if cached_headers:
+                        if (
+                            scan_mode == "full"
+                            and cancellation_event
+                            and cancellation_event.is_set()
+                        ):
+                            endpoint["authenticated_session_check"] = {
+                                "status": "skipped",
+                                "request_attempted": False,
+                                "reason": (
+                                    "Scan cancelled before the authenticated BOLA "
+                                    "baseline request."
+                                ),
+                                "evidence": None,
+                            }
+                            endpoint["shared_authentication"] = (
+                                shared_session["discovery"]
+                                if shared_session
+                                else {}
+                            )
+                        elif cached_headers:
                             endpoint["authenticated_session_check"] = (
                                 self.authentication_test.probe_authenticated_endpoint(
                                     target,
@@ -1041,7 +1069,8 @@ class Modules:
                             )
 
                     if (
-                        active_bola_enabled
+                        scan_mode != "full"
+                        and active_bola_enabled
                         and resource_route["is_collection"]
                         and active_bola_budget is not None
                         and not any(
@@ -1049,8 +1078,143 @@ class Modules:
                             for result in endpoint["test_results"]
                         )
                     ):
-                        endpoint["active_bola_tests"] = (
-                            self.authentication_test._active_bola_test_results(
+                        endpoint["active_bola_tests"] = self.authentication_test._active_bola_test_results(
+                            target=target,
+                            collection_path=resource_route["collection_path"],
+                            resource_type=resource_route["resource_type"],
+                            route_templates=[
+                                route
+                                for route in active_bola_route_templates
+                                if route["collection_path"]
+                                == resource_route["collection_path"]
+                            ],
+                            responses={},
+                            authenticated_evidence=(
+                                BolaAnalyzer._response_evidence(endpoint)
+                            ),
+                            authenticated_headers=cached_headers,
+                            budget_state=active_bola_budget,
+                        )
+                        endpoint["active_bola_candidate_cap_reached"] = any(
+                            item.get("candidate_cap_exceeded")
+                            for item in endpoint["active_bola_tests"]
+                        )
+                    elif (
+                        scan_mode == "full"
+                        and active_bola_enabled
+                        and resource_route["is_collection"]
+                    ):
+                        preflight = self.authentication_test._active_bola_test_results(
+                            target=target,
+                            collection_path=resource_route["collection_path"],
+                            resource_type=resource_route["resource_type"],
+                            route_templates=[
+                                route
+                                for route in active_bola_route_templates
+                                if route["collection_path"]
+                                == resource_route["collection_path"]
+                            ],
+                            responses={},
+                            authenticated_evidence=(
+                                BolaAnalyzer._response_evidence(endpoint)
+                            ),
+                            authenticated_headers=cached_headers,
+                            budget_state={"configured": 0, "used": 0},
+                        )
+                        candidate_results = [
+                            item for item in preflight if item.get("route_template")
+                        ]
+                        baseline_status = (
+                            candidate_results[0].get("baseline_status")
+                            if candidate_results
+                            else preflight[0].get("baseline_status")
+                            if preflight
+                            else "unavailable"
+                        )
+                        can_test_details = (
+                            isinstance(cached_headers, dict)
+                            and baseline_status in {"complete", "partial"}
+                        )
+                        endpoint["active_bola_candidate_count"] = len(
+                            candidate_results
+                        )
+                        endpoint["active_bola_candidate_cap_reached"] = any(
+                            item.get("candidate_cap_exceeded")
+                            for item in candidate_results
+                        )
+                        endpoint["active_bola_expected_candidate_count"] = (
+                            len(candidate_results) if can_test_details else 0
+                        )
+                        full_bola_contexts.append(
+                            {
+                                "endpoint": endpoint,
+                                "resource_route": resource_route,
+                                "preflight": preflight,
+                                "candidate_results": candidate_results,
+                                "can_test_details": can_test_details,
+                            }
+                        )
+
+                if scan_mode == "full" and active_bola_enabled:
+                    discovered_detail_candidates = sum(
+                        len(context["candidate_results"])
+                        for context in full_bola_contexts
+                    )
+                    expected_detail_requests = sum(
+                        len(context["candidate_results"])
+                        for context in full_bola_contexts
+                        if context["can_test_details"]
+                    )
+                    request_budget = active_bola_budget["configured"]
+                    if progress_callback:
+                        progress_callback(
+                            {
+                                "stage": "BOLA Budget Preview",
+                                "status": "completed",
+                                "detail": (
+                                    f"Active BOLA detail candidates: {discovered_detail_candidates}; "
+                                    f"ready after baseline/authentication: {expected_detail_requests}; "
+                                    f"detail request budget: {request_budget}; "
+                                    f"potentially not tested due to budget: "
+                                    f"{max(expected_detail_requests - request_budget, 0)}. "
+                                    "Baseline requests are reported separately."
+                                ),
+                                "expected_detail_requests": expected_detail_requests,
+                                "discovered_detail_candidates": discovered_detail_candidates,
+                                "candidates_not_ready": (
+                                    discovered_detail_candidates
+                                    - expected_detail_requests
+                                ),
+                                "configured_detail_budget": request_budget,
+                                "detail_budget_warning": (
+                                    expected_detail_requests > request_budget
+                                ),
+                            }
+                        )
+
+                    detail_requests_sent = 0
+                    candidate_offset = 0
+                    while (
+                        detail_requests_sent < request_budget
+                        and not (cancellation_event and cancellation_event.is_set())
+                    ):
+                        round_has_candidate = False
+                        for context in full_bola_contexts:
+                            if (
+                                detail_requests_sent >= request_budget
+                                or cancellation_event
+                                and cancellation_event.is_set()
+                            ):
+                                break
+                            candidates = context["candidate_results"]
+                            if (
+                                not context["can_test_details"]
+                                or candidate_offset >= len(candidates)
+                            ):
+                                continue
+                            endpoint = context["endpoint"]
+                            resource_route = context["resource_route"]
+                            result = self.authentication_test._active_bola_test_results(
                                 target=target,
                                 collection_path=resource_route["collection_path"],
                                 resource_type=resource_route["resource_type"],
@@ -1065,9 +1229,99 @@ class Modules:
                                     BolaAnalyzer._response_evidence(endpoint)
                                 ),
                                 authenticated_headers=cached_headers,
-                                budget_state=active_bola_budget,
+                                budget_state={"configured": 1, "used": 0},
+                                candidate_offset=candidate_offset,
+                                candidate_limit=1,
+                                cancellation_event=cancellation_event,
                             )
+                            if not result:
+                                continue
+                            path = result[0].get("path")
+                            preflight = context["preflight"]
+                            match_index = next(
+                                (
+                                    index
+                                    for index, item in enumerate(preflight)
+                                    if item.get("path") == path
+                                    and item.get("route_template")
+                                ),
+                                None,
+                            )
+                            if match_index is not None:
+                                preflight[match_index] = result[0]
+                            if result[0].get("sent"):
+                                detail_requests_sent += 1
+                                active_bola_budget["used"] = detail_requests_sent
+                            round_has_candidate = True
+                            if progress_callback and result[0].get("sent"):
+                                progress_callback(
+                                    {
+                                        "stage": "BOLA Testing",
+                                        "status": "running",
+                                        "detail": (
+                                            f"Sent {detail_requests_sent} of "
+                                            f"{request_budget} Active BOLA detail request(s)."
+                                        ),
+                                    }
+                                )
+                        candidate_offset += 1
+                        if not round_has_candidate:
+                            break
+
+                    for context in full_bola_contexts:
+                        endpoint = context["endpoint"]
+                        active_tests = context["preflight"]
+                        for item in active_tests:
+                            if not item.get("sent") and cancellation_event and cancellation_event.is_set():
+                                item["reason"] = (
+                                    "Scan cancelled before the BOLA detail request was sent."
+                                )
+                                item["outcome"] = "not_attempted"
+                            item["request_budget"] = {
+                                "configured": request_budget,
+                                "used": detail_requests_sent,
+                                "remaining": max(
+                                    request_budget - detail_requests_sent,
+                                    0,
+                                ),
+                            }
+                        endpoint["active_bola_tests"] = active_tests
+                    active_bola_budget["expected"] = expected_detail_requests
+                    active_bola_budget["not_tested_due_budget"] = max(
+                        expected_detail_requests - detail_requests_sent,
+                        0,
+                    )
+                elif scan_mode == "full" and bola_testing:
+                    for _, endpoint, resource_route in ordered_bola_candidates:
+                        if not endpoint.get("bola_selected"):
+                            continue
+                        if not resource_route["is_collection"]:
+                            continue
+                        if endpoint.get("active_bola_tests"):
+                            continue
+                        reason = (
+                            "Active BOLA detail checks are limited to local loopback targets; "
+                            "authenticated credentials do not override this guardrail."
+                            if not self._is_local_target(target)
+                            else "Active BOLA detail checks were not enabled for this scan."
                         )
+                        endpoint["active_bola_tests"] = [
+                            {
+                                "test_type": "active_bola_detail",
+                                "method": "GET",
+                                "path": resource_route["collection_path"],
+                                "selected": False,
+                                "sent": False,
+                                "response_received": False,
+                                "outcome": "not_applicable",
+                                "assessment": "inconclusive",
+                                "execution_status": "skipped",
+                                "finding_status": "not_applicable",
+                                "coverage_status": "not_tested",
+                                "reason": reason,
+                                "request_budget": None,
+                            }
+                        ]
                 bola_data = BolaAnalyzer(self.endpoint_selector).analyze(analyzed)
                 if progress_callback:
                     active_test_count = sum(
@@ -1109,4 +1363,299 @@ class Modules:
                     endpoint["bola_assessment"] = assessment
         finally:
             self.authentication_test.reset_scan_state()
+
+        rate_limit_candidate_identities = {
+            candidate[2] for candidate in rate_limit_candidates
+        }
+        bola_candidate_identities = {
+            (
+                str(endpoint.get("method") or "").upper(),
+                endpoint.get("path"),
+            )
+            for _, endpoint, _ in ordered_bola_candidates
+        }
+        for endpoint in analyzed:
+            identity = (
+                str(endpoint.get("method") or "").upper(),
+                endpoint.get("path"),
+            )
+
+            def module_state(status, reason, request_count=0, **extra):
+                state = {
+                    "status": status,
+                    "reason": reason,
+                    "request_count": request_count,
+                    **extra,
+                }
+                state.setdefault(
+                    "applicable",
+                    bool(state.get("enabled", True))
+                    and status != "not_applicable",
+                )
+                state.setdefault("coverage_status", status)
+                state.setdefault(
+                    "execution_status",
+                    {
+                        "tested": "completed",
+                        "passive_only": "completed",
+                        "not_tested": "skipped",
+                        "not_applicable": "not_applicable",
+                    }.get(status, "unknown"),
+                )
+                return state
+
+            jwt_result = next(
+                (
+                    result
+                    for result in endpoint.get("test_results", [])
+                    if result.get("test_module") == self.TEST_MODULE
+                ),
+                None,
+            )
+            jwt_request_count = sum(
+                1
+                for case in (jwt_result or {}).get("test_cases", []) or []
+                if case.get("request_attempted")
+            )
+            if not jwt_testing:
+                jwt_state = module_state(
+                    "not_tested",
+                    "JWT / Authentication module was not enabled.",
+                    enabled=False,
+                )
+            elif jwt_request_count:
+                jwt_state = module_state(
+                    "tested",
+                    "JWT / Authentication request(s) were sent.",
+                    jwt_request_count,
+                    enabled=True,
+                    execution_status=(
+                        "error"
+                        if any(
+                            case.get("execution_status") == "error"
+                            or case.get("status") == "error"
+                            for case in (jwt_result or {}).get("test_cases", []) or []
+                        )
+                        else "completed"
+                    ),
+                )
+            elif selection_mode == "explicit_allowlist" and identity not in eligible_identities:
+                jwt_state = module_state(
+                    "not_tested",
+                    "Endpoint is outside the explicitly configured JWT allowlist.",
+                    enabled=True,
+                    applicable=False,
+                )
+            elif identity in eligible_identities:
+                jwt_state = module_state(
+                    "not_tested",
+                    endpoint.get("jwt_selection_reason")
+                    or (jwt_result or {}).get("reason")
+                    or "JWT test request was not sent.",
+                    enabled=True,
+                )
+            else:
+                jwt_state = module_state(
+                    "not_applicable",
+                    endpoint.get("jwt_selection_reason")
+                    or "Endpoint did not meet JWT protected-resource criteria.",
+                    enabled=True,
+                )
+
+            rate_result = next(
+                (
+                    result
+                    for result in endpoint.get("test_results", [])
+                    if result.get("test_module") == RateLimitTest.TEST_MODULE
+                ),
+                None,
+            )
+            rate_case = (
+                ((rate_result or {}).get("test_cases") or [{}])[0]
+                if isinstance((rate_result or {}).get("test_cases"), list)
+                else {}
+            )
+            rate_request_count = rate_case.get("request_count", 0)
+            rate_request_attempted = bool(
+                rate_case.get("request_attempted") or rate_request_count
+            )
+            if not rate_limit_testing:
+                rate_state = module_state(
+                    "not_tested",
+                    "Rate Limit module was not enabled.",
+                    enabled=False,
+                )
+            elif rate_request_attempted:
+                rate_state = module_state(
+                    "tested",
+                    (rate_result or {}).get("reason")
+                    or "Rate Limit request(s) were sent.",
+                    rate_request_count,
+                    enabled=True,
+                    execution_status=rate_case.get("execution_status")
+                    or "completed",
+                )
+            elif identity in rate_limit_candidate_identities:
+                rate_state = module_state(
+                    "not_tested",
+                    endpoint.get("rate_limit_selection_reason")
+                    or (rate_result or {}).get("reason")
+                    or "Rate Limit request was not sent.",
+                    enabled=True,
+                )
+            else:
+                rate_state = module_state(
+                    "not_applicable",
+                    endpoint.get("rate_limit_selection_reason")
+                    or "Endpoint does not match Rate Limit applicability criteria.",
+                    enabled=True,
+                )
+
+            active_tests = list(endpoint.get("active_bola_tests", []) or [])
+            active_tests.extend(
+                item
+                for result in endpoint.get("test_results", [])
+                for item in result.get("active_bola_tests", []) or []
+            )
+            active_request_count = sum(
+                1 for item in active_tests if item.get("sent")
+            )
+            baseline_request_count = int(
+                bool(
+                    (endpoint.get("authenticated_session_check") or {}).get(
+                        "request_attempted"
+                    )
+                )
+            )
+            bola_request_count = active_request_count + baseline_request_count
+            active_not_applicable = next(
+                (
+                    item
+                    for item in active_tests
+                    if item.get("outcome") == "not_applicable"
+                    or (
+                        not item.get("route_template")
+                        and any(
+                            marker in str(item.get("reason", "")).lower()
+                            for marker in (
+                                "no identifiers were observed",
+                                "no discovered detail-route template",
+                            )
+                        )
+                    )
+                ),
+                None,
+            )
+            bola_candidate_cap_reached = bool(
+                endpoint.get("active_bola_candidate_cap_reached")
+                or any(
+                    item.get("candidate_cap_exceeded")
+                    for item in active_tests
+                )
+            )
+            if not bola_testing:
+                bola_state = module_state(
+                    "not_tested",
+                    "BOLA module was not enabled.",
+                    enabled=False,
+                )
+            elif identity not in bola_candidate_identities:
+                method = identity[0]
+                if method != "GET":
+                    reason = "BOLA analysis applies to discovered GET endpoints only."
+                elif endpoint.get("jwt_path_error"):
+                    reason = endpoint.get("jwt_path_error")
+                else:
+                    reason = (
+                        "Endpoint path does not match a supported BOLA resource type."
+                    )
+                bola_state = module_state(
+                    "not_applicable",
+                    reason,
+                    enabled=True,
+                )
+            elif not endpoint.get("bola_selected"):
+                bola_state = module_state(
+                    "not_tested",
+                    endpoint.get("bola_selection_reason")
+                    or "BOLA endpoint was not selected for this scan mode.",
+                    enabled=True,
+                )
+            elif bola_request_count:
+                bola_state = module_state(
+                    "tested",
+                    "BOLA baseline/detail request(s) were sent.",
+                    bola_request_count,
+                    enabled=True,
+                    active_status=(
+                        "not_applicable"
+                        if active_not_applicable
+                        else "tested"
+                        if active_request_count
+                        else "not_tested"
+                    ),
+                    active_reason=(
+                        active_not_applicable.get("reason")
+                        if active_not_applicable
+                        else None
+                    ),
+                    execution_status=(
+                        "error"
+                        if any(
+                            item.get("execution_status") == "error"
+                            for item in active_tests
+                        )
+                        or (endpoint.get("authenticated_session_check") or {}).get(
+                            "status"
+                        )
+                        == "error"
+                        else "completed"
+                    ),
+                    candidate_cap_reached=bola_candidate_cap_reached,
+                    candidate_cap_unenumerated_minimum=(
+                        1 if bola_candidate_cap_reached else 0
+                    ),
+                )
+            else:
+                bola_state = module_state(
+                    "passive_only",
+                    (
+                        active_not_applicable.get("reason")
+                        if active_not_applicable
+                        else "BOLA analysis used collected evidence only; no BOLA request was sent."
+                    ),
+                    enabled=True,
+                    active_status=(
+                        "not_applicable"
+                        if active_not_applicable
+                        else "not_tested"
+                    ),
+                    active_reason=(
+                        active_not_applicable.get("reason")
+                        if active_not_applicable
+                        else None
+                    ),
+                    execution_status=(
+                        "error"
+                        if any(
+                            item.get("execution_status") == "error"
+                            for item in active_tests
+                        )
+                        or (endpoint.get("authenticated_session_check") or {}).get(
+                            "status"
+                        )
+                        == "error"
+                        else "completed"
+                    ),
+                    candidate_cap_reached=bola_candidate_cap_reached,
+                    candidate_cap_unenumerated_minimum=(
+                        1 if bola_candidate_cap_reached else 0
+                    ),
+                )
+
+            endpoint["module_assessments"] = {
+                "jwt_authentication": jwt_state,
+                "bola": bola_state,
+                "rate_limit": rate_state,
+            }
         return analyzed

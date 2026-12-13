@@ -1,4 +1,4 @@
-import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Component, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   buildApiTree,
   filterDiscoveryResults,
@@ -7,6 +7,13 @@ import {
 } from './apiMap.js'
 import { downloadReport } from './reportExport.js'
 import { localizeReportPriority, localizeReportText } from './reportLocalization.js'
+import {
+  mergeScanHistorySnapshots,
+  scanHistoryChanged,
+  shouldConnectToScanEvents,
+  shouldNavigateToReport,
+  shouldRecoverScanReport,
+} from './scanHistory.js'
 import IntroductionPage from './IntroductionPage.jsx'
 
 import {
@@ -136,6 +143,7 @@ function applyScanRecord(record, setters) {
   setters.setFindings(payload?.findings ?? [])
   setters.setSelectedFinding(null)
   setters.setEndpointAssessments(payload?.endpoint_assessments ?? [])
+  setters.setEndpointModuleAssessments(payload?.endpoint_module_assessments ?? [])
   setters.setRateLimitAssessments(payload?.rate_limit_assessments ?? [])
   setters.setBolaAssessments(payload?.bola_assessments ?? [])
   setters.setBolaBaselines(payload?.bola_baselines ?? [])
@@ -464,8 +472,15 @@ export function ApiTreeNode({ node, depth = 0 }) {
 function DiscoveryProgress({ stages, loading }) {
   const [expandedStage, setExpandedStage] = useState(null)
   if (stages.length === 0) return null
+  const runningStages = stages.filter((stage) => stage.status === 'running')
 
   return (
+    <>
+    {runningStages.length > 0 && (
+      <Typography color="primary" variant="body2" sx={{ mt: 2 }}>
+        Đang thực hiện: {runningStages.map((stage) => localizeReportText(stage.stage)).join(', ')}
+      </Typography>
+    )}
     <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 2 }} aria-live="polite">
       {stages.map((stage) => {
         const detailExpanded = expandedStage === stage.stage
@@ -509,6 +524,7 @@ function DiscoveryProgress({ stages, loading }) {
       })}
       {loading && <CircularProgress size={18} aria-label="Đang quét" />}
     </Box>
+    </>
   )
 }
 
@@ -767,6 +783,80 @@ function EndpointAssessments({ assessments, findings = [] }) {
   ))
 }
 
+function EndpointModuleAssessments({ assessments }) {
+  const modules = [
+    ['jwt_authentication', 'JWT / Xác thực'],
+    ['bola', 'BOLA'],
+    ['rate_limit', 'Giới hạn số yêu cầu'],
+    ['gateway_bypass', 'Gateway Bypass'],
+  ]
+  if (!assessments.length) {
+    return (
+      <Typography color="text.secondary" sx={{ mt: 2 }}>
+        Chưa có dữ liệu trạng thái module theo Endpoint.
+      </Typography>
+    )
+  }
+  return (
+    <Table size="small" sx={{ mt: 1 }}>
+      <TableHead>
+        <TableRow>
+          <TableCell>Endpoint</TableCell>
+          {modules.map(([, label]) => <TableCell key={label}>{label}</TableCell>)}
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {assessments.map((endpoint, index) => (
+          <TableRow key={`${endpoint.origin}-${endpoint.method}-${endpoint.path}-${index}`}>
+            <TableCell sx={{ minWidth: 180 }}>
+              {endpoint.method} {endpoint.path}
+              {endpoint.origin && (
+                <Typography color="text.secondary" variant="caption" display="block">
+                  {endpoint.origin}
+                </Typography>
+              )}
+            </TableCell>
+            {modules.map(([name]) => {
+              const status = endpoint.module_assessments?.[name]
+              return (
+                <TableCell key={name} sx={{ minWidth: 180 }}>
+                  <Typography variant="body2">
+                    {localizeReportText(status?.status ?? 'not_tested')}
+                    {status?.request_count > 0 ? ` · ${status.request_count} request(s)` : ''}
+                  </Typography>
+                  {status?.execution_status && (
+                    <Typography color="text.secondary" variant="caption" display="block">
+                      Thực thi: {localizeReportText(status.execution_status)}
+                    </Typography>
+                  )}
+                  {status?.reason && (
+                    <Typography color="text.secondary" variant="caption">
+                      {localizeReportText(status.reason)}
+                    </Typography>
+                  )}
+                  {status?.active_status && (
+                    <Typography color="text.secondary" variant="caption" display="block">
+                      Active BOLA: {localizeReportText(status.active_status)}
+                      {status.active_reason
+                        ? ` · ${localizeReportText(status.active_reason)}`
+                        : ''}
+                    </Typography>
+                  )}
+                  {status?.candidate_cap_reached && (
+                    <Typography color="warning.main" variant="caption" display="block">
+                        Giới hạn 100 candidate/Endpoint đã đạt; ít nhất một candidate khác chưa được liệt kê.
+                    </Typography>
+                  )}
+                </TableCell>
+              )
+            })}
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  )
+}
+
 function RateLimitResults({ assessments, summary }) {
   const items = Array.isArray(assessments) ? assessments : []
 
@@ -942,6 +1032,24 @@ function BolaCorrelationResults({ assessments, baselines, activeTests, summary }
       <Typography color="text.secondary" variant="body2" sx={{ mb: 1 }}>
         Chỉ gửi một số lượng giới hạn yêu cầu GET đã xác thực đến các đường dẫn chi tiết được tìm thấy, dùng mã định danh lấy từ phản hồi. Kết quả cần kiểm tra lại chưa đủ để kết luận về quyền truy cập hoặc chủ sở hữu tài nguyên.
       </Typography>
+      <Typography variant="body2">
+        Candidate detail: {summary?.bola_detail_candidate_count ?? 0}
+        {' '}· Dự kiến có thể gửi: {summary?.bola_expected_detail_request_count ?? 0}
+        {' '}· Hạn mức: {summary?.bola_configured_detail_request_budget ?? 10}
+        {' '}· Đã gửi: {summary?.bola_detail_request_count ?? 0}
+        {' '}· Baseline: {summary?.bola_baseline_request_count ?? 0}
+        {' '}· Tổng BOLA request thực tế: {summary?.bola_total_request_count ?? 0}
+      </Typography>
+      {summary?.bola_detail_budget_warning && (
+        <Alert severity="warning" sx={{ mt: 1 }}>
+          Candidate detail vượt ngân sách; {summary.bola_detail_candidates_skipped_by_budget ?? 0} candidate chưa được chọn do giới hạn request.
+        </Alert>
+      )}
+      {(summary?.bola_detail_candidate_cap_endpoints ?? 0) > 0 && (
+        <Alert severity="info" sx={{ mt: 1 }}>
+          {summary.bola_detail_candidate_cap_endpoints} collection Endpoint đạt giới hạn 100 candidate; ít nhất {summary.bola_detail_candidates_beyond_per_endpoint_cap_minimum} candidate bổ sung chưa được liệt kê để giữ giới hạn xử lý.
+        </Alert>
+      )}
       {summary?.bola_request_budgets?.map((budget, index) => (
         <Typography key={`bola-budget-${index}`} color="text.secondary" variant="body2">
           Hạn mức yêu cầu BOLA: đã dùng {budget.used} / {budget.configured} · còn {budget.remaining}
@@ -1454,8 +1562,13 @@ function ReportOverview({ summary, target, findings, fileDiscoveryError }) {
   const limitations = Array.isArray(summary.coverage_limitations)
     ? summary.coverage_limitations
     : []
-  const discovered = summary.discovered_endpoints ?? summary.total_endpoints
-  const tested = summary.tested_endpoints
+  const discovered =
+    summary.security_discovered_endpoint_count ??
+    summary.discovered_endpoints ??
+    summary.total_endpoints
+  const tested =
+    summary.security_actually_tested_endpoint_count ??
+    summary.tested_endpoints
   const confirmed = summary.confirmed_findings ??
     findings.filter((item) => item.status === 'confirmed').length
   const potential = summary.potential_findings ??
@@ -1465,15 +1578,25 @@ function ReportOverview({ summary, target, findings, fileDiscoveryError }) {
   const discoveryErrors = Object.values(summary.discovery_errors ?? {}).filter(
     (message) => typeof message === 'string' && message,
   )
-  const incomplete = summary.coverage_complete === false ||
-    summary.overall_conclusion?.code === 'scan_failed' ||
-    summary.overall_conclusion?.code === 'scan_cancelled' ||
-    summary.scan_status === 'failed' ||
-    summary.scan_status === 'cancelled' ||
-    limitations.length > 0 ||
-    endpointCoverageIncomplete ||
-    discoveryErrors.length > 0 ||
-    Boolean(fileDiscoveryError)
+  const moduleCoverageAvailable =
+    typeof summary.security_module_coverage_complete === 'boolean'
+  const incomplete = moduleCoverageAvailable
+    ? !summary.security_module_coverage_complete ||
+      summary.overall_conclusion?.code === 'scan_failed' ||
+      summary.overall_conclusion?.code === 'scan_cancelled' ||
+      summary.scan_status === 'failed' ||
+      summary.scan_status === 'cancelled' ||
+      discoveryErrors.length > 0 ||
+      Boolean(fileDiscoveryError)
+    : summary.coverage_complete === false ||
+      summary.overall_conclusion?.code === 'scan_failed' ||
+      summary.overall_conclusion?.code === 'scan_cancelled' ||
+      summary.scan_status === 'failed' ||
+      summary.scan_status === 'cancelled' ||
+      limitations.length > 0 ||
+      endpointCoverageIncomplete ||
+      discoveryErrors.length > 0 ||
+      Boolean(fileDiscoveryError)
   const conclusion = summary.overall_conclusion
   const conclusionLabels = {
     vulnerabilities_confirmed: 'Có lỗ hổng đã xác nhận',
@@ -1550,19 +1673,26 @@ function ExecutiveSummary({ summary }) {
     ['Lỗ hổng đã xác nhận', summary.confirmed_findings ?? 0],
     ['Lỗ hổng tiềm ẩn', summary.potential_findings ?? 0],
     ['Trường hợp chưa đủ bằng chứng', summary.inconclusive_findings ?? summary.inconclusive_tests ?? 0],
-    ['Endpoint tìm thấy', summary.discovered_endpoints ?? 0],
+    ['Endpoint tìm thấy trong phạm vi', summary.security_discovered_endpoint_count ?? summary.discovered_endpoints ?? 0],
     ['Endpoint tìm thấy duy nhất', summary.unique_discovery_endpoints ?? 0],
     ['Bản ghi tìm kiếm', summary.discovery_inventory_records ?? summary.discovery_inventory_endpoints ?? 0],
-    ['Endpoint đủ điều kiện kiểm tra', summary.security_input_endpoints ?? 0],
-    ['Endpoint được chọn', summary.selected_endpoints ?? 0],
+    ['Endpoint đủ điều kiện kiểm tra', summary.security_eligible_endpoint_count ?? summary.security_input_endpoints ?? 0],
+    ['Endpoint được chọn cho JWT', summary.selected_endpoints ?? 0],
     ['Endpoint đã gửi yêu cầu kiểm tra', summary.attempted_endpoints ?? 0],
-    ['Endpoint đã kiểm tra', summary.tested_endpoints ?? 0],
+    ['Endpoint đã kiểm tra bởi module bảo mật', summary.security_actually_tested_endpoint_count ?? summary.tested_endpoints ?? 0],
+    ['Tổng request từ module bảo mật', summary.security_module_request_count ?? 0],
+    ['Endpoint đã kiểm tra JWT', summary.jwt_actually_tested_endpoints ?? summary.tested_endpoints ?? 0],
     ['Endpoint bị bỏ qua khi tìm kiếm', summary.discovery_skipped_endpoints ?? 0],
     ['Endpoint mới kiểm tra một phần', summary.partially_tested_endpoints ?? 0],
     ['Endpoint chưa đủ thông tin', summary.inconclusive_endpoints ?? 0],
     ['Endpoint chưa kiểm tra / bị bỏ qua', summary.untested_endpoints ?? 0],
     ['Phép thử đã thực hiện', summary.test_cases_attempted ?? 0],
-    ['Yêu cầu kiểm tra JWT đã gửi', summary.request_count ?? 0],
+    ['Request kiểm tra JWT đã gửi', summary.request_count ?? 0],
+    ['BOLA baseline requests', summary.bola_baseline_request_count ?? 0],
+    ['BOLA detail requests', `${summary.bola_detail_request_count ?? 0} / ${summary.bola_configured_detail_request_budget ?? 10}`],
+    ['BOLA tổng request thực tế', summary.bola_total_request_count ?? 0],
+    ['BOLA detail candidate chưa kiểm tra', summary.bola_detail_candidates_not_tested ?? 0],
+    ['BOLA collection đạt giới hạn 100 candidate', summary.bola_detail_candidate_cap_endpoints ?? 0],
     ['Không phát hiện vấn đề trong phép thử', summary.not_detected_test_cases ?? 0],
     ['Phép thử xác nhận có vấn đề', summary.confirmed_test_cases ?? 0],
     ['Phép thử cần kiểm tra lại', summary.potential_test_cases ?? 0],
@@ -1666,6 +1796,16 @@ function ExecutiveSummary({ summary }) {
   )
 }
 
+const MemoizedReportOverview = memo(ReportOverview)
+const MemoizedFindingGroups = memo(FindingGroups)
+const MemoizedDiscoveryResultsTable = memo(DiscoveryResultsTable)
+const MemoizedExecutiveSummary = memo(ExecutiveSummary)
+const MemoizedEndpointAssessments = memo(EndpointAssessments)
+const MemoizedEndpointModuleAssessments = memo(EndpointModuleAssessments)
+const MemoizedRateLimitResults = memo(RateLimitResults)
+const MemoizedBolaCorrelationResults = memo(BolaCorrelationResults)
+const MemoizedGatewayBypassResults = memo(GatewayBypassResults)
+
 function App() {
   const [target, setTarget] = useState(() =>
     typeof window === 'undefined'
@@ -1704,6 +1844,9 @@ function App() {
   const [bolaRequestBudget, setBolaRequestBudget] = useState(() =>
     getStoredNumber('microscan-bola-request-budget', 10, 1, 100),
   )
+  const [fullBolaRequestBudget, setFullBolaRequestBudget] = useState(() =>
+    getStoredNumber('microscan-full-bola-request-budget', 100, 1, 100),
+  )
   const [rateLimitRequestBudget, setRateLimitRequestBudget] = useState(() =>
     getStoredNumber('microscan-rate-limit-request-budget', 20, 1, 1000),
   )
@@ -1712,8 +1855,12 @@ function App() {
   const scanSessionRef = useRef(null)
   const selectedScanRef = useRef(null)
   const activeScanRef = useRef(null)
+  const primaryScanRequestPendingRef = useRef(false)
   const scanRecordsRef = useRef(new Map())
   const scanWatchersRef = useRef(new Map())
+  const scanHistoryRef = useRef([])
+  const handledTerminalEventsRef = useRef(new Set())
+  const pendingScanDetailsRef = useRef(new Set())
   const [searchQuery, setSearchQuery] = useState('')
   const [scanResults, setScanResults] = useState([])
   const [scanResultsTarget, setScanResultsTarget] = useState('')
@@ -1723,6 +1870,7 @@ function App() {
   const [selectedUnscannedOrigin, setSelectedUnscannedOrigin] = useState('')
   const [findings, setFindings] = useState([])
   const [endpointAssessments, setEndpointAssessments] = useState([])
+  const [endpointModuleAssessments, setEndpointModuleAssessments] = useState([])
   const [rateLimitAssessments, setRateLimitAssessments] = useState([])
   const [bolaAssessments, setBolaAssessments] = useState([])
   const [bolaBaselines, setBolaBaselines] = useState([])
@@ -1778,6 +1926,7 @@ function App() {
     setFindings,
     setSelectedFinding,
     setEndpointAssessments,
+    setEndpointModuleAssessments,
     setRateLimitAssessments,
     setBolaAssessments,
     setBolaBaselines,
@@ -1839,6 +1988,13 @@ function App() {
 
   useEffect(() => {
     window.localStorage.setItem(
+      'microscan-full-bola-request-budget',
+      String(fullBolaRequestBudget),
+    )
+  }, [fullBolaRequestBudget])
+
+  useEffect(() => {
+    window.localStorage.setItem(
       'microscan-rate-limit-request-budget',
       String(rateLimitRequestBudget),
     )
@@ -1882,6 +2038,7 @@ function App() {
     setFindings([])
     setSelectedFinding(null)
     setEndpointAssessments([])
+    setEndpointModuleAssessments([])
     setRateLimitAssessments([])
     setBolaAssessments([])
     setBolaBaselines([])
@@ -1891,15 +2048,20 @@ function App() {
     setLoading(false)
   }, [])
 
-  const updateScanHistoryRecord = useCallback((record) => {
+  const updateScanHistoryRecord = useCallback((record, updateVisibleHistory = true) => {
     scanRecordsRef.current.set(record.scan_id, record)
-    setScanHistory((current) => {
-      const next = current.filter((item) => item.scan_id !== record.scan_id)
+    if (updateVisibleHistory) {
+      const next = scanHistoryRef.current.filter((item) => item.scan_id !== record.scan_id)
       next.push(record)
       next.sort((left, right) => right.created_at.localeCompare(left.created_at))
-      return next
-    })
-    setScanCount(scanRecordsRef.current.size)
+      if (scanHistoryChanged(scanHistoryRef.current, next)) {
+        scanHistoryRef.current = next
+        setScanHistory(next)
+      }
+    }
+    setScanCount((current) =>
+      current === scanRecordsRef.current.size ? current : scanRecordsRef.current.size,
+    )
   }, [])
 
   const handleScanEvent = useCallback((event, newScan = false) => {
@@ -1909,6 +2071,8 @@ function App() {
         scanWatchersRef.current.forEach((controller) => controller.abort())
         scanWatchersRef.current.clear()
         scanRecordsRef.current.clear()
+        scanHistoryRef.current = []
+        handledTerminalEventsRef.current.clear()
         setScanHistory([])
         setScanCount(0)
         clearSelectedScan()
@@ -1933,7 +2097,6 @@ function App() {
       activeScanRef.current = event.scan_id
       setSelectedScanId(event.scan_id)
       applyScanRecord(record, scanReportSetters)
-      if (newScan) setActivePage('Reports')
       return
     }
 
@@ -1945,7 +2108,7 @@ function App() {
         updated_at: new Date().toISOString(),
         stages: mergeScanStage(existing.stages ?? [], event),
       }
-      updateScanHistoryRecord(record)
+      updateScanHistoryRecord(record, false)
       if (selectedScanRef.current === event.scan_id) {
         setScanStages(record.stages)
       }
@@ -1965,10 +2128,12 @@ function App() {
         stages: event.payload?.discovery_stages ?? existing.stages ?? [],
       }
       updateScanHistoryRecord(record)
+      handledTerminalEventsRef.current.add(event.scan_id)
       if (activeScanRef.current === event.scan_id) activeScanRef.current = null
       if (selectedScanRef.current === event.scan_id) {
         applyScanRecord(record, scanReportSetters)
       }
+      if (shouldNavigateToReport(event.type, newScan)) setActivePage('Reports')
       if (status === 'failed') {
         setError(localizeErrorText(event.payload?.detail || `HTTP ${event.status_code}`))
       }
@@ -1984,15 +2149,21 @@ function App() {
         updated_at: new Date().toISOString(),
       }
       updateScanHistoryRecord(record)
+      handledTerminalEventsRef.current.add(event.scan_id)
       if (activeScanRef.current === event.scan_id) activeScanRef.current = null
       if (selectedScanRef.current === event.scan_id) {
         applyScanRecord(record, scanReportSetters)
       }
+      if (shouldNavigateToReport(event.type, newScan)) setActivePage('Reports')
     }
   }, [clearSelectedScan, scanReportSetters, updateScanHistoryRecord])
 
   const connectToScan = useCallback(async (scanId) => {
-    if (scanWatchersRef.current.has(scanId)) return
+    if (!shouldConnectToScanEvents(
+      scanId,
+      primaryScanRequestPendingRef.current,
+      scanWatchersRef.current,
+    )) return
     const controller = new AbortController()
     scanWatchersRef.current.set(scanId, controller)
     try {
@@ -2017,24 +2188,34 @@ function App() {
   }, [handleScanEvent])
 
   const selectScan = useCallback(async (scanId, navigate = false) => {
-    if (!scanId) return
+    if (!scanId || pendingScanDetailsRef.current.has(scanId)) return
+    pendingScanDetailsRef.current.add(scanId)
     selectedScanRef.current = scanId
     setSelectedScanId(scanId)
     try {
       const response = await fetch(`${apiBaseUrl}/scans/${encodeURIComponent(scanId)}`)
       const record = await response.json()
       if (!response.ok) throw new Error(record?.detail || `HTTP ${response.status}`)
-      if (record.session_id !== scanSessionRef.current) return
+      if (
+        record.session_id !== scanSessionRef.current
+        || selectedScanRef.current !== scanId
+      ) return
       updateScanHistoryRecord({
         ...scanRecordsRef.current.get(scanId),
         ...record,
       })
-      if (record.status === 'running') activeScanRef.current = scanId
+      if (record.status === 'running') {
+        activeScanRef.current = scanId
+      } else {
+        handledTerminalEventsRef.current.add(scanId)
+      }
       applyScanRecord(record, scanReportSetters)
       if (navigate) setActivePage('Reports')
       if (record.status === 'running') connectToScan(scanId)
     } catch (caughtError) {
       setError(localizeErrorText(caughtError.message) || 'Không thể tải báo cáo scan.')
+    } finally {
+      pendingScanDetailsRef.current.delete(scanId)
     }
   }, [connectToScan, scanReportSetters, updateScanHistoryRecord])
 
@@ -2045,7 +2226,7 @@ function App() {
 
     const refreshScanHistory = async () => {
       try {
-        const response = await fetch(`${apiBaseUrl}/scans`)
+        const response = await fetch(`${apiBaseUrl}/scans?include_stages=false`)
         const payload = await response.json()
         if (!response.ok) throw new Error(payload?.detail || `HTTP ${response.status}`)
         if (!active) return
@@ -2058,13 +2239,24 @@ function App() {
           clearSelectedScan()
           selectedScanRef.current = null
           activeScanRef.current = null
+          scanHistoryRef.current = []
+          handledTerminalEventsRef.current.clear()
+          setScanHistory([])
           sessionInitialized = false
         }
         scanSessionRef.current = payload.session_id
         const scans = Array.isArray(payload.scans) ? payload.scans : []
-        scanRecordsRef.current = new Map(scans.map((record) => [record.scan_id, record]))
-        setScanHistory(scans)
-        setScanCount(scans.length)
+        const historyRecords = mergeScanHistorySnapshots(scans, scanRecordsRef.current)
+        scanRecordsRef.current = new Map(
+          historyRecords.map((record) => [record.scan_id, record]),
+        )
+        if (scanHistoryChanged(scanHistoryRef.current, historyRecords)) {
+          scanHistoryRef.current = historyRecords
+          setScanHistory(historyRecords)
+        }
+        setScanCount((current) =>
+          current === scans.length ? current : scans.length,
+        )
         setError('')
 
         if (
@@ -2074,13 +2266,28 @@ function App() {
         ) {
           sessionInitialized = true
           if (scans[0]) {
-            await selectScan(scans[0].scan_id, true)
+            const latestId = scans[0].scan_id
+            const latestAlreadyLoaded = selectedScanRef.current === latestId
+              && Boolean(scanRecordsRef.current.get(latestId)?.report)
+            const latestIsPrimaryStream = primaryScanRequestPendingRef.current
+              && scans[0].status === 'running'
+            if (!latestAlreadyLoaded && !latestIsPrimaryStream) {
+              await selectScan(latestId, true)
+            }
           } else {
             clearSelectedScan()
           }
         } else if (selectedScanRef.current) {
           const selected = scanRecordsRef.current.get(selectedScanRef.current)
-          if (selected?.status === 'running') connectToScan(selected.scan_id)
+          if (selected?.status === 'running') {
+            connectToScan(selected.scan_id)
+          } else if (shouldRecoverScanReport(
+            selected,
+            selectedScanRef.current,
+            handledTerminalEventsRef.current.has(selectedScanRef.current),
+          )) {
+            selectScan(selected.scan_id, true)
+          }
         }
       } catch (caughtError) {
         if (active) {
@@ -2108,7 +2315,7 @@ function App() {
     }
   }
 
-  const toggleSelectedFinding = (finding) => {
+  const toggleSelectedFinding = useCallback((finding) => {
     setSelectedFinding((current) =>
       current?.method === finding.method &&
       current?.endpoint === finding.endpoint &&
@@ -2117,11 +2324,11 @@ function App() {
         ? null
         : finding,
     )
-  }
+  }, [])
 
-  const collapseFindingGroup = (name) => {
+  const collapseFindingGroup = useCallback((name) => {
     setSelectedFinding((current) => current?.name === name ? null : current)
-  }
+  }, [])
 
   const selectedWordlistInfo = wordlists.find((item) => item.id === selectedWordlist)
   const selectedWordlistLineCount = selectedWordlistInfo?.line_count ?? 0
@@ -2186,6 +2393,7 @@ function App() {
     setError('')
     setScanStages([])
     let scanId = null
+    primaryScanRequestPendingRef.current = true
 
     try {
       const scanParams = new URLSearchParams({
@@ -2208,7 +2416,10 @@ function App() {
         scanParams.set('jwt_allowlist', JSON.stringify(jwtAllowlist))
       }
       scanParams.set('jwt_endpoint_budget', String(jwtEndpointBudget))
-      scanParams.set('bola_request_budget', String(bolaRequestBudget))
+      scanParams.set(
+        'bola_request_budget',
+        String(scanMode === 'full' ? fullBolaRequestBudget : bolaRequestBudget),
+      )
       scanParams.set('rate_limit_request_budget', String(rateLimitRequestBudget))
       if (
         !isFollowupScan
@@ -2249,6 +2460,7 @@ function App() {
     } catch (caughtError) {
       setError(localizeErrorText(caughtError.message) || 'Không thể hoàn tất lượt quét.')
     } finally {
+      primaryScanRequestPendingRef.current = false
       const current = scanId ? scanRecordsRef.current.get(scanId) : null
       setLoading(current?.status === 'running')
     }
@@ -2280,6 +2492,7 @@ function App() {
         scanStages,
         discoveryResults: scanDiscoveryResults,
         endpointAssessments,
+        endpointModuleAssessments,
         rateLimitAssessments,
         bolaAssessments,
         bolaBaselines,
@@ -2622,7 +2835,7 @@ function App() {
               <>
               <Card sx={{ mt: 3 }}>
                 <CardContent>
-                  <ReportOverview
+                  <MemoizedReportOverview
                     summary={summary}
                     target={scanResultsTarget || target}
                     findings={findings}
@@ -2632,7 +2845,7 @@ function App() {
                     <Box component="summary" sx={{ cursor: 'pointer', fontWeight: 700 }}>
                       Kết quả ({findings.length}) - chọn một kết quả để xem chi tiết
                     </Box>
-                    <FindingGroups
+                    <MemoizedFindingGroups
                       findings={findings}
                       onSelect={toggleSelectedFinding}
                       onCollapse={collapseFindingGroup}
@@ -2735,7 +2948,7 @@ function App() {
                 onChange={setDiscoveryCategoryFilter}
               />
             </Box>
-            <DiscoveryResultsTable results={visibleScanDiscoveryResults} />
+            <MemoizedDiscoveryResultsTable results={visibleScanDiscoveryResults} />
             <Box component="details" sx={{ mt: 2 }}>
               <Box component="summary" sx={{ cursor: 'pointer' }}>
                 Loại bỏ / Không tìm thấy ({notFoundDiscoveryResults.length})
@@ -2743,7 +2956,7 @@ function App() {
               <Typography color="text.secondary" variant="body2" sx={{ my: 1 }}>
                 Các kết quả tìm kiếm và mã trạng thái gốc được giữ lại để xem lại; các route này không dùng để kiểm tra bảo mật.
               </Typography>
-              <DiscoveryResultsTable results={notFoundDiscoveryResults} />
+              <MemoizedDiscoveryResultsTable results={notFoundDiscoveryResults} />
             </Box>
             </Box>
 
@@ -2757,25 +2970,25 @@ function App() {
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
                       Tóm tắt và phạm vi
                     </Box>
-                    <ExecutiveSummary summary={summary} />
+                    <MemoizedExecutiveSummary summary={summary} />
                   </Box>
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
                       Đánh giá từng Endpoint và phép thử
                     </Box>
-                    <EndpointAssessments assessments={endpointAssessments} findings={findings} />
+                    <MemoizedEndpointAssessments assessments={endpointAssessments} findings={findings} />
                   </Box>
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
                       Kết quả giới hạn số yêu cầu ({rateLimitAssessments.length})
                     </Box>
-                    <RateLimitResults assessments={rateLimitAssessments} summary={summary} />
+                    <MemoizedRateLimitResults assessments={rateLimitAssessments} summary={summary} />
                   </Box>
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
                       Kết quả BOLA
                     </Box>
-                    <BolaCorrelationResults
+                    <MemoizedBolaCorrelationResults
                       assessments={bolaAssessments}
                       baselines={bolaBaselines}
                       activeTests={bolaActiveTests}
@@ -2786,7 +2999,7 @@ function App() {
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
                       Kết quả kiểm tra truy cập qua API Gateway
                     </Box>
-                    <GatewayBypassResults report={gatewayBypass} />
+                    <MemoizedGatewayBypassResults report={gatewayBypass} />
                   </Box>
                 </CardContent>
               </Card>
@@ -3009,7 +3222,7 @@ function App() {
                     Trạng thái, phương thức, nguồn và bằng chứng gốc được giữ lại để xem lại.
                     Các bản ghi này không đưa vào sơ đồ API mặc định và dữ liệu kiểm tra bảo mật.
                   </Typography>
-                  <DiscoveryResultsTable results={notFoundDiscoveryResults} />
+                  <MemoizedDiscoveryResultsTable results={notFoundDiscoveryResults} />
                 </Box>
               </CardContent>
             </Card>
@@ -3066,7 +3279,7 @@ function App() {
                     Chưa có lượt quét nào. Hãy chạy quét ở mục Khám phá endpoint trước.
                   </Typography>
                 ) : (
-                  <ReportOverview
+                  <MemoizedReportOverview
                     summary={summary}
                     target={scanResultsTarget || target}
                     findings={findings}
@@ -3131,7 +3344,7 @@ function App() {
             {scanCount > 0 && (
               <>
                 <Typography variant="h5" sx={{ mt: 4, mb: 1 }}>Phát hiện</Typography>
-                <FindingGroups
+                <MemoizedFindingGroups
                   findings={findings}
                   onSelect={toggleSelectedFinding}
                   onCollapse={collapseFindingGroup}
@@ -3178,13 +3391,13 @@ function App() {
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
                       Các bước tìm kiếm và thông tin chẩn đoán
                     </Box>
-                    <DiscoveryProgress stages={scanStages} loading={loading} />
+                    {!loading && <DiscoveryProgress stages={scanStages} loading={loading} />}
                     {scanStages.map((stage, index) => (
                       <Typography key={`${stage.stage}-${index}`} display="block" variant="body2" color="text.secondary" sx={{ mt: 1 }}>
                         {localizeReportText(stage.stage)}: {localizeReportText(stage.status)}{stage.detail ? ` - ${localizeReportText(stage.detail)}` : ''}
                       </Typography>
                     ))}
-                    <ExecutiveSummary summary={summary} />
+                    <MemoizedExecutiveSummary summary={summary} />
                   </Box>
 
                   <Box component="details" sx={{ mt: 2 }}>
@@ -3222,7 +3435,7 @@ function App() {
                       </FormControl>
                       <Box component="input" type="number" aria-label="Lọc khám phá theo mã trạng thái" placeholder="Tiền tố mã trạng thái" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} sx={{ width: 180, px: 1.5, borderRadius: 1, border: '1px solid #334155', backgroundColor: '#111827', color: '#E5E7EB' }} />
                     </Box>
-                    <DiscoveryResultsTable results={visibleScanDiscoveryResults} />
+                    <MemoizedDiscoveryResultsTable results={visibleScanDiscoveryResults} />
                   </Box>
 
                   <Box component="details" sx={{ mt: 2 }}>
@@ -3232,7 +3445,7 @@ function App() {
                     <Typography color="text.secondary" variant="body2" sx={{ my: 1 }}>
                       Các đường dẫn này không được đưa vào bước kiểm tra bảo mật.
                     </Typography>
-                    <DiscoveryResultsTable results={notFoundDiscoveryResults} />
+                    <MemoizedDiscoveryResultsTable results={notFoundDiscoveryResults} />
                   </Box>
 
                   <Box component="details" sx={{ mt: 2 }}>
@@ -3265,14 +3478,24 @@ function App() {
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
                       Các phép thử trên từng Endpoint và bằng chứng
                     </Box>
-                    <EndpointAssessments assessments={endpointAssessments} findings={findings} />
+                    <MemoizedEndpointAssessments assessments={endpointAssessments} findings={findings} />
+                  </Box>
+
+                  <Box component="details" sx={{ mt: 2 }}>
+                    <Box component="summary" sx={{ cursor: 'pointer' }}>
+                      Trạng thái từng module trên từng Endpoint ({endpointModuleAssessments.length})
+                    </Box>
+                    <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
+                      “Đã kiểm tra” cần có request của module; “Chỉ đánh giá thụ động” không được tính là request kiểm tra Endpoint.
+                    </Typography>
+                    <MemoizedEndpointModuleAssessments assessments={endpointModuleAssessments} />
                   </Box>
 
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
                       Kết quả kiểm tra giới hạn số yêu cầu ({rateLimitAssessments.length})
                     </Box>
-                    <RateLimitResults
+                    <MemoizedRateLimitResults
                       assessments={rateLimitAssessments}
                       summary={summary}
                     />
@@ -3282,7 +3505,7 @@ function App() {
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
                       Chi tiết kiểm tra BOLA thụ động và chủ động
                     </Box>
-                    <BolaCorrelationResults
+                    <MemoizedBolaCorrelationResults
                       assessments={bolaAssessments}
                       baselines={bolaBaselines}
                       activeTests={bolaActiveTests}
@@ -3294,7 +3517,7 @@ function App() {
                     <Box component="summary" sx={{ cursor: 'pointer' }}>
                       Chi tiết kiểm tra truy cập qua API Gateway
                     </Box>
-                    <GatewayBypassResults report={gatewayBypass} />
+                    <MemoizedGatewayBypassResults report={gatewayBypass} />
                   </Box>
                 </Box>
               </>
@@ -3358,10 +3581,10 @@ function App() {
                   <FormControlLabel disabled={loading} control={<Checkbox checked={selectedModules.bola} onChange={(event) => setSelectedModules((current) => ({ ...current, bola: event.target.checked }))} />} label="Bật trong lượt quét" />
                 </Box>
                 <Box sx={{ maxWidth: 260 }}>
-                  <Typography variant="body2" sx={{ mb: 0.5 }}>Ngân sách yêu cầu BOLA</Typography>
-                  <Box component="input" type="number" min="1" max="100" aria-label="Ngân sách yêu cầu BOLA" value={bolaRequestBudget} onChange={(event) => { const value = Number(event.target.value); if (Number.isInteger(value) && value >= 1 && value <= 100) setBolaRequestBudget(value) }} sx={{ boxSizing: 'border-box', width: '100%', px: 2, py: 1.5, borderRadius: 1, border: '1px solid #334155', backgroundColor: '#111827', color: '#E5E7EB', fontSize: '1rem' }} />
+                  <Typography variant="body2" sx={{ mb: 0.5 }}>Ngân sách detail request BOLA trong một lượt quét</Typography>
+                  <Box component="input" type="number" min="1" max="100" aria-label="Ngân sách detail request BOLA" value={scanMode === 'full' ? fullBolaRequestBudget : bolaRequestBudget} onChange={(event) => { const value = Number(event.target.value); if (Number.isInteger(value) && value >= 1 && value <= 100) { if (scanMode === 'full') setFullBolaRequestBudget(value); else setBolaRequestBudget(value) } }} sx={{ boxSizing: 'border-box', width: '100%', px: 2, py: 1.5, borderRadius: 1, border: '1px solid #334155', backgroundColor: '#111827', color: '#E5E7EB', fontSize: '1rem' }} />
                   <Typography color="text.secondary" variant="caption" sx={{ display: 'block', mt: 0.75 }}>
-                    1-100; mặc định 10
+                    1-100 detail request; mặc định {scanMode === 'full' ? 100 : 10}. Baseline request được thống kê riêng.
                   </Typography>
                 </Box>
               </CardContent>
