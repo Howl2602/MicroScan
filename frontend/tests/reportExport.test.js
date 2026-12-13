@@ -7,6 +7,7 @@ import { createServer } from 'vite'
 import {
   createReportHtml,
   downloadReport,
+  getEndpointCoveragePresentation,
   sanitizeReportData,
 } from '../src/reportExport.js'
 import {
@@ -26,6 +27,9 @@ test('exports all report sections and keeps the original report unchanged', () =
       },
       confirmed_findings: 0,
       potential_findings: 1,
+      discovery_candidate_count: 4,
+      security_eligible_endpoint_count: 2,
+      security_actually_tested_endpoint_count: 1,
       discovered_endpoints: 4,
       tested_endpoints: 3,
       scope: 'Authorized endpoints',
@@ -116,24 +120,39 @@ test('exports all report sections and keeps the original report unchanged', () =
 
   assert.match(html, /Lỗ hổng tiềm ẩn/)
   assert.match(html, /charset="utf-8"/)
-  assert.match(html, /Kết luận chung/)
+  assert.match(html, /1\. Tổng quan và phạm vi kiểm thử/)
   assert.match(html, /<th>Dữ liệu<\/th>/)
   assert.match(html, /Có 1 lỗ hổng tiềm ẩn\. Kết quả này chưa được xác nhận là lỗ hổng\./)
-  assert.match(html, /Endpoint đã kiểm tra:<\/strong> 3 \/ 4 Endpoint tìm thấy/)
-  assert.match(html, /Các finding bảo mật/)
-  assert.match(html, /Xem chi tiết kỹ thuật và bằng chứng/)
+  assert.match(html, /Endpoint đủ điều kiện kiểm thử:<\/strong> 2/)
+  assert.match(html, /Endpoint đã kiểm thử:<\/strong> 1/)
+  assert.doesNotMatch(html, /Đã quét 1 trên 4 Endpoint tìm thấy|Endpoint đã kiểm tra:<\/strong> 1 \/ 4/)
+  assert.match(html, /2\. Bảng tổng hợp kết quả theo loại lỗ hổng/)
+  assert.match(html, /3\. Chi tiết phát hiện/)
+  assert.match(html, /4\. Giới hạn kiểm thử/)
+  assert.match(html, /5\. Phụ lục kỹ thuật/)
+  assert.match(html, /Discovery candidate và bằng chứng<\/h2><p><strong>Candidate records:<\/strong> 4/)
+  const appendixStart = html.indexOf('<details class="technical-details"')
+  const sectionPositions = [
+    html.indexOf('1. Tổng quan và phạm vi kiểm thử'),
+    html.indexOf('2. Bảng tổng hợp kết quả theo loại lỗ hổng'),
+    html.indexOf('3. Chi tiết phát hiện'),
+    html.indexOf('4. Giới hạn kiểm thử'),
+    html.indexOf('5. Phụ lục kỹ thuật'),
+  ]
+  assert.deepEqual(sectionPositions, [...sectionPositions].sort((left, right) => left - right))
+  assert.doesNotMatch(html.slice(0, appendixStart), /<pre>|"response_body"|bola_detail_request_count_by_endpoint/)
+  assert.match(html, /5\. Phụ lục kỹ thuật/)
   assert.doesNotMatch(html, /<details class="technical-details" open/)
   assert.match(html, /Lỗ hổng tiềm ẩn/)
   assert.match(html, /Dữ liệu minh chứng/)
-  assert.match(html, /Khuyến nghị khắc phục/)
-  assert.match(html, /Mức xác nhận/)
+  assert.match(html, /Hành động đề xuất/)
+  assert.match(html, /Trạng thái/)
   assert.match(html, /Thực thi/)
   assert.match(html, /Phạm vi/)
-  assert.match(html, /Mức độ nghiêm trọng/)
+  assert.match(html, /Mức độ \/ độ tin cậy/)
   assert.match(html, /Độ tin cậy/)
-  assert.match(html, /Chi tiết từng finding và hướng dẫn xác minh/)
-  assert.match(html, /Các bước tái hiện và xác minh thủ công/)
-  assert.match(html, /Tiêu chí xác nhận lỗ hổng/)
+  assert.match(html, /Các bước xác minh thủ công/)
+  assert.match(html, /Tiêu chí xác nhận/)
   assert.match(html, /Tiêu chí bác bỏ nghi vấn/)
   assert.match(html, /Enforce object-level authorization\./)
   assert.match(html, /Verify another user cannot access this object\./)
@@ -209,14 +228,168 @@ test('exports module coverage and the Full Scan BOLA request counts', () => {
     }],
   })
 
-  assert.match(html, /Endpoint đủ điều kiện:<\/strong> 2/)
-  assert.match(html, /Endpoint có ít nhất một request kiểm tra bảo mật:<\/strong> 1/)
-  assert.match(html, /Candidate detail 6; đủ điều kiện gửi 6; baseline 2; detail đã gửi 2 \/ 100; tổng thực tế 4/)
-  assert.match(html, /Per-collection safety cap reached on 1 Endpoint\(s\); at least 1 extra candidate\(s\) were not enumerated/)
+  assert.match(html, /Endpoint đủ điều kiện kiểm thử:<\/strong> 2/)
+  assert.match(html, /Endpoint đã kiểm thử:<\/strong> 1/)
+  assert.match(html, /Ứng viên detail: 6; đủ điều kiện gửi: 6; baseline đã gửi: 2; detail đã gửi: 2 \/ 100; tổng request thực tế: 4/)
+  assert.match(html, /Collection chạm giới hạn candidate: 1; số candidate bổ sung chưa liệt kê tối thiểu: 1/)
   assert.match(html, /Trạng thái từng module trên từng Endpoint/)
   assert.match(html, /Chỉ đánh giá thụ động/)
   assert.match(html, /Không áp dụng/)
   assert.match(html, /Gateway Bypass/)
+})
+
+test('endpoint coverage is a ratio only when tested records are included in eligible scope', () => {
+  const summary = {
+    security_eligible_endpoint_count: 2,
+    security_actually_tested_endpoint_count: 1,
+  }
+  const matchingAssessments = [
+    { eligible: true, actually_tested: true },
+    { eligible: true, actually_tested: false },
+  ]
+  const mismatchedAssessments = [
+    { eligible: true, actually_tested: true },
+    { eligible: false, actually_tested: false },
+  ]
+
+  assert.deepEqual(
+    getEndpointCoveragePresentation(summary, matchingAssessments),
+    { eligible: 2, tested: 1, comparable: true },
+  )
+  assert.deepEqual(
+    getEndpointCoveragePresentation(summary, mismatchedAssessments),
+    { eligible: 2, tested: 1, comparable: false },
+  )
+
+  const html = createReportHtml({
+    summary,
+    endpointModuleAssessments: matchingAssessments,
+  })
+  assert.match(html, /Endpoint đã kiểm thử \/ đủ điều kiện:<\/strong> 1 \/ 2/)
+  const separateHtml = createReportHtml({ summary })
+  assert.match(separateHtml, /Endpoint đã kiểm thử:<\/strong> 1/)
+  assert.match(separateHtml, /Endpoint đủ điều kiện kiểm thử:<\/strong> 2/)
+  assert.doesNotMatch(separateHtml, /Endpoint đã kiểm thử \/ đủ điều kiện/)
+})
+
+test('findings of the same type share guidance but retain endpoint-level evidence', () => {
+  const html = createReportHtml({
+    summary: {
+      security_eligible_endpoint_count: 2,
+      security_actually_tested_endpoint_count: 1,
+    },
+    endpointModuleAssessments: [
+      { eligible: true, actually_tested: true },
+      { eligible: true, actually_tested: false },
+    ],
+    findings: [
+      {
+        name: 'Potential BOLA',
+        description: 'Object access may not be restricted.',
+        method: 'GET',
+        endpoint: '/api/orders/1',
+        status: 'potential',
+        confidence: 'medium',
+        evidence: { response_body: 'first-private-evidence' },
+        recommendation: 'Enforce ownership checks.',
+      },
+      {
+        name: 'Potential BOLA',
+        description: 'Object access may not be restricted.',
+        method: 'GET',
+        endpoint: '/api/orders/2',
+        status: 'confirmed',
+        confidence: 'high',
+        evidence: { response_body: 'second-private-evidence' },
+        recommendation: 'Enforce ownership checks.',
+      },
+    ],
+  })
+  const evidenceAppendixStart = html.indexOf('<h2>Finding records và JSON evidence đã redact</h2>')
+  const summarySectionStart = html.indexOf('<section class="report-section" id="finding-summary">')
+  const visibleDetailsEnd = html.indexOf('<section class="report-section" id="testing-limitations">')
+  const summarySection = html.slice(
+    summarySectionStart,
+    html.indexOf('<section class="report-section" id="finding-details">'),
+  )
+  const visibleFindingDetails = html.slice(
+    html.indexOf('<section class="report-section" id="finding-details">'),
+    visibleDetailsEnd,
+  )
+
+  assert.match(summarySection, /Potential BOLA<\/th><td>1<\/td><td>1<\/td><td>0<\/td><td>0<\/td><td>2<\/td>/)
+  assert.equal((visibleFindingDetails.match(/Object access may not be restricted\./g) ?? []).length, 1)
+  assert.equal((visibleFindingDetails.match(/Enforce ownership checks\./g) ?? []).length, 1)
+  assert.match(visibleFindingDetails, /GET \/api\/orders\/1/)
+  assert.match(visibleFindingDetails, /GET \/api\/orders\/2/)
+  assert.match(visibleFindingDetails, /Lỗ hổng tiềm ẩn/)
+  assert.match(visibleFindingDetails, /Lỗ hổng đã xác nhận/)
+  assert.match(visibleFindingDetails, /Độ tin cậy: trung bình/)
+  assert.match(visibleFindingDetails, /Độ tin cậy: cao/)
+  assert.match(visibleFindingDetails, /Bằng chứng:/)
+  assert.equal((visibleFindingDetails.match(/response_body/g) ?? []).length, 2)
+  assert.doesNotMatch(visibleFindingDetails, /first-private-evidence|second-private-evidence/)
+  assert.ok(evidenceAppendixStart > visibleDetailsEnd)
+  assert.ok(html.indexOf('first-private-evidence') > evidenceAppendixStart)
+  assert.ok(html.indexOf('second-private-evidence') > evidenceAppendixStart)
+})
+
+test('report overview UI uses three metrics and shows separate coverage counts when scopes differ', async () => {
+  const server = await createServer({
+    configFile: fileURLToPath(new URL('../vite.config.js', import.meta.url)),
+    server: { middlewareMode: true },
+    appType: 'custom',
+    logLevel: 'silent',
+  })
+
+  try {
+    const { ReportOverview } = await server.ssrLoadModule('/src/App.jsx')
+    const markup = renderToStaticMarkup(createElement(ReportOverview, {
+      summary: {
+        overall_conclusion: { code: 'no_vulnerabilities_detected_in_tested_scope' },
+        security_eligible_endpoint_count: 2,
+        security_actually_tested_endpoint_count: 1,
+        inconclusive_findings: 1,
+        coverage_limitations: ['Some discovered endpoints were not actually tested.'],
+      },
+      target: 'https://example.test',
+      findings: [],
+      endpointModuleAssessments: [
+        { eligible: true, actually_tested: true },
+        { eligible: false, actually_tested: false },
+      ],
+    }))
+
+    assert.match(markup, /Lỗ hổng đã xác nhận/)
+    assert.match(markup, /Lỗ hổng tiềm ẩn/)
+    assert.match(markup, /Phạm vi Endpoint/)
+    assert.match(markup, /aria-label="Lỗ hổng đã xác nhận"/)
+    assert.match(markup, /aria-label="Lỗ hổng tiềm ẩn"/)
+    assert.match(markup, /aria-label="Phạm vi Endpoint"/)
+    assert.match(markup, /Đã kiểm thử:.*1/)
+    assert.match(markup, /Đủ điều kiện:.*2/)
+    assert.doesNotMatch(markup, /Đã kiểm thử \/ đủ điều kiện<\/p>\s*<h5[^>]*>1 \/ 2/)
+    assert.match(markup, /Chưa đủ bằng chứng: 1 trường hợp/)
+    assert.match(markup, /Giới hạn kiểm thử:/)
+
+    const comparableMarkup = renderToStaticMarkup(createElement(ReportOverview, {
+      summary: {
+        overall_conclusion: { code: 'no_vulnerabilities_detected_in_tested_scope' },
+        security_eligible_endpoint_count: 2,
+        security_actually_tested_endpoint_count: 1,
+      },
+      target: 'https://example.test',
+      findings: [],
+      endpointModuleAssessments: [
+        { eligible: true, actually_tested: true },
+        { eligible: true, actually_tested: false },
+      ],
+    }))
+    assert.match(comparableMarkup, /Endpoint đã kiểm thử \/ đủ điều kiện/)
+    assert.match(comparableMarkup, />1 \/ 2</)
+  } finally {
+    await server.close()
+  }
 })
 
 test('finding detail renders one remediation heading for the section', async () => {
@@ -286,7 +459,7 @@ test('localizes known recommendations and remediation guidance without changing 
   assert.match(html, /Nguyên nhân có thể:/)
   assert.match(html, /Hành động đề xuất:/)
   assert.match(html, /Giới hạn:/)
-  assert.match(html, /Mức ưu tiên xử lý:<\/strong> cao/)
+  assert.match(html, /Mức ưu tiên xử lý:<\/h4><ul><li>cao/)
   assert.match(html, /Nếu chính sách không cho phép truy cập đã quan sát/)
   assert.match(html, /trước khi xem truy cập giữa các tài khoản là trái phép/)
   assert.match(html, /chính sách sở hữu, chia sẻ và truy cập áp dụng/)

@@ -5,7 +5,7 @@ import {
   getApiMapPath,
   getUnscannedOrigins,
 } from './apiMap.js'
-import { downloadReport } from './reportExport.js'
+import { downloadReport, getEndpointCoveragePresentation } from './reportExport.js'
 import { localizeReportPriority, localizeReportText } from './reportLocalization.js'
 import {
   mergeScanHistorySnapshots,
@@ -1558,7 +1558,13 @@ export function FindingGroups({ findings, onSelect, onCollapse, selectedFinding 
   )
 }
 
-function ReportOverview({ summary, target, findings, fileDiscoveryError }) {
+export function ReportOverview({
+  summary,
+  target,
+  findings,
+  fileDiscoveryError,
+  endpointModuleAssessments,
+}) {
   const limitations = Array.isArray(summary.coverage_limitations)
     ? summary.coverage_limitations
     : []
@@ -1569,6 +1575,12 @@ function ReportOverview({ summary, target, findings, fileDiscoveryError }) {
   const tested =
     summary.security_actually_tested_endpoint_count ??
     summary.tested_endpoints
+  const endpointCoverage = getEndpointCoveragePresentation(
+    summary,
+    endpointModuleAssessments,
+  )
+  const inconclusiveCount =
+    summary.inconclusive_findings ?? summary.inconclusive_tests ?? 0
   const confirmed = summary.confirmed_findings ??
     findings.filter((item) => item.status === 'confirmed').length
   const potential = summary.potential_findings ??
@@ -1578,6 +1590,8 @@ function ReportOverview({ summary, target, findings, fileDiscoveryError }) {
   const discoveryErrors = Object.values(summary.discovery_errors ?? {}).filter(
     (message) => typeof message === 'string' && message,
   )
+  const shortLimitation =
+    limitations[0] ?? discoveryErrors[0] ?? fileDiscoveryError
   const moduleCoverageAvailable =
     typeof summary.security_module_coverage_complete === 'boolean'
   const incomplete = moduleCoverageAvailable
@@ -1641,45 +1655,65 @@ function ReportOverview({ summary, target, findings, fileDiscoveryError }) {
         <Typography variant="body2">{conclusionText}</Typography>
       </Alert>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        Mục tiêu quét: {target || 'Chưa có thông tin'}
+        Mục tiêu quét: {target || 'Chưa có thông tin'}.
+        {' '}Phạm vi: {localizeReportText(summary.scope ?? 'Chưa có thông tin.')}
       </Typography>
-      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 1.5 }}>
-        {[
-          ['Đã xác nhận', confirmed],
-          ['Lỗ hổng tiềm ẩn', potential],
-          ['Chưa đủ bằng chứng', summary.inconclusive_findings ?? summary.inconclusive_tests ?? 0],
-          ['Không phát hiện trong phạm vi', summary.not_detected_findings ?? summary.not_detected_test_cases ?? 0],
-          ['Đã quét / tìm thấy', `${tested ?? 0} / ${discovered ?? 0}`],
-        ].map(([label, value]) => (
-          <Card key={label} variant="outlined">
-            <CardContent sx={{ '&:last-child': { pb: 2 } }}>
-              <Typography color="text.secondary" variant="body2">{label}</Typography>
-              <Typography variant="h5" sx={{ mt: 0.5 }}>{value}</Typography>
-            </CardContent>
-          </Card>
-        ))}
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 2, mt: 2 }}>
+        <Card variant="outlined" aria-label="Lỗ hổng đã xác nhận">
+          <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+            <Typography color="text.secondary" variant="body2">Lỗ hổng đã xác nhận</Typography>
+            <Typography variant="h5">{confirmed}</Typography>
+          </CardContent>
+        </Card>
+        <Card variant="outlined" aria-label="Lỗ hổng tiềm ẩn">
+          <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+            <Typography color="text.secondary" variant="body2">Lỗ hổng tiềm ẩn</Typography>
+            <Typography variant="h5">{potential}</Typography>
+          </CardContent>
+        </Card>
+        <Card variant="outlined" aria-label="Phạm vi Endpoint">
+          <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+            <Typography color="text.secondary" variant="body2">
+              {endpointCoverage.comparable
+                ? 'Endpoint đã kiểm thử / đủ điều kiện'
+                : 'Phạm vi Endpoint'}
+            </Typography>
+            {endpointCoverage.comparable ? (
+              <Typography variant="h5">
+                {endpointCoverage.tested} / {endpointCoverage.eligible}
+              </Typography>
+            ) : (
+              <Box sx={{ display: 'flex', gap: 2, mt: 0.25 }}>
+                <Typography variant="body2">
+                  Đã kiểm thử: <strong>{endpointCoverage.tested}</strong>
+                </Typography>
+                <Typography variant="body2">
+                  Đủ điều kiện: <strong>{endpointCoverage.eligible}</strong>
+                </Typography>
+              </Box>
+            )}
+          </CardContent>
+        </Card>
       </Box>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-        Đã quét {tested ?? 0} trên {discovered ?? 0} Endpoint tìm thấy. Phần chưa quét không nằm trong kết quả.
+        Chưa đủ bằng chứng: {inconclusiveCount} trường hợp.
+        {shortLimitation && (
+          <> Giới hạn kiểm thử: {localizeReportText(shortLimitation)}
+            {limitations.length > 1 ? `; còn ${limitations.length - 1} giới hạn khác trong Thống kê phạm vi quét.` : ''}
+          </>
+        )}
       </Typography>
     </Box>
   )
 }
 
 function ExecutiveSummary({ summary }) {
-  const conclusion = summary.overall_conclusion
   const metrics = [
-    ['Tổng phát hiện bảo mật', summary.total_security_findings ?? ((summary.confirmed_findings ?? 0) + (summary.potential_findings ?? 0))],
-    ['Lỗ hổng đã xác nhận', summary.confirmed_findings ?? 0],
-    ['Lỗ hổng tiềm ẩn', summary.potential_findings ?? 0],
-    ['Trường hợp chưa đủ bằng chứng', summary.inconclusive_findings ?? summary.inconclusive_tests ?? 0],
     ['Discovery candidate records', summary.discovery_candidate_count ?? summary.discovery_inventory_records ?? summary.discovery_inventory_endpoints ?? 0],
     ['Unique Discovery identities', summary.unique_discovery_endpoints ?? 0],
     ['API đã xác minh', summary.verified_api_endpoint_count ?? 0],
-    ['Endpoint đủ điều kiện bảo mật', summary.security_eligible_endpoint_count ?? summary.security_input_endpoints ?? 0],
     ['Endpoint được chọn cho JWT', summary.selected_endpoints ?? 0],
     ['Endpoint đã gửi yêu cầu kiểm tra', summary.attempted_endpoints ?? 0],
-    ['Endpoint đã kiểm tra bởi module bảo mật', summary.security_actually_tested_endpoint_count ?? summary.tested_endpoints ?? 0],
     ['Tổng request từ module bảo mật', summary.security_module_request_count ?? 0],
     ['Endpoint đã kiểm tra JWT', summary.jwt_actually_tested_endpoints ?? summary.tested_endpoints ?? 0],
     ['Endpoint bị bỏ qua khi tìm kiếm', summary.discovery_skipped_endpoints ?? 0],
@@ -1706,44 +1740,26 @@ function ExecutiveSummary({ summary }) {
 
   return (
     <Box sx={{ mt: 2 }}>
-      <Alert
-        severity={
-          conclusion?.code === 'vulnerabilities_confirmed' || conclusion?.code === 'scan_failed'
-            ? 'error'
-            : conclusion?.code === 'potential_vulnerabilities_found'
-              ? 'warning'
-              : conclusion?.code === 'no_vulnerabilities_detected_in_tested_scope'
-                ? 'success'
-                : 'info'
-        }
-      >
-        <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-          {localizeReportText(conclusion?.label ?? 'Inconclusive - Further Testing Required')}
+      {summary.failure_reason && (
+        <Typography color="text.secondary" variant="body2" sx={{ mb: 1 }}>
+          Lý do lỗi: {localizeReportText(summary.failure_reason)}
         </Typography>
-        {conclusion?.message && (
-          <Typography variant="body2">{localizeReportText(conclusion.message)}</Typography>
-        )}
-        {summary.failure_reason && (
-          <Typography variant="body2" sx={{ mt: 1 }}>
-            Lý do lỗi: {localizeReportText(summary.failure_reason)}
-          </Typography>
-        )}
-      </Alert>
-      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: 1, mt: 2 }}>
+      )}
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', columnGap: 2, rowGap: 0.5 }}>
         {metrics.map(([label, value]) => (
           <Box
             key={label}
-            sx={{ p: 1.5, border: '1px solid #334155', borderRadius: 1 }}
+            sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, py: 0.4 }}
           >
-            <Typography color="text.secondary" variant="body2">
+            <Typography color="text.secondary" variant="body2" sx={{ minWidth: 0 }}>
               {label}
             </Typography>
-            <Typography variant="h6">{value}</Typography>
+            <Typography variant="body2" sx={{ fontWeight: 600, flexShrink: 0 }}>{value}</Typography>
           </Box>
         ))}
       </Box>
       <Typography color="text.secondary" variant="body2" sx={{ mt: 2 }}>
-        Endpoint tìm thấy: {summary.discovered_endpoints ?? 0}. Phạm vi: {localizeReportText(summary.scope ?? 'Not reported.')}
+        Phạm vi: {localizeReportText(summary.scope ?? 'Not reported.')}
       </Typography>
       <Typography color="text.secondary" variant="body2">
         Số yêu cầu: {localizeReportText(summary.request_count_scope ?? 'Request scope not reported.')}
@@ -1755,9 +1771,9 @@ function ExecutiveSummary({ summary }) {
         <Box
           sx={{
             mt: 2,
-            p: 1.5,
-            border: '1px solid #334155',
-            borderRadius: 1,
+            pt: 1,
+            borderTop: '1px solid',
+            borderColor: 'divider',
           }}
         >
           <Typography variant="subtitle2">Quy trình xác thực JWT</Typography>
@@ -2842,6 +2858,7 @@ function App() {
                     target={scanResultsTarget || target}
                     findings={findings}
                     fileDiscoveryError={fileDiscoveryError}
+                    endpointModuleAssessments={endpointModuleAssessments}
                   />
                   <Box component="details" sx={{ mt: 2 }}>
                     <Box component="summary" sx={{ cursor: 'pointer', fontWeight: 700 }}>
@@ -2878,7 +2895,7 @@ function App() {
                 <Typography variant="h6" sx={{ mb: 2 }}>
                   Chi tiết phạm vi
                 </Typography>
-              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 1, mb: 3 }}>
+              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', columnGap: 2, rowGap: 0.25, mb: 2 }}>
                 {[
                   ['Chế độ quét', summary.scan_mode === 'full' ? 'Quét đầy đủ' : 'Quét tiêu chuẩn'],
                   ['Nhóm kiểm tra', (summary.enabled_modules ?? [])
@@ -2911,12 +2928,24 @@ function App() {
                   ['Kết quả trùng', (summary.discovery_rounds ?? []).reduce((total, round) => total + (round.duplicate_results ?? 0), 0)],
                   ['Bước gặp lỗi / bị bỏ qua', scanStages.filter((stage) => ['failed', 'error', 'skipped'].includes(stage.status)).length],
                 ].map(([label, value]) => (
-                  <Box key={label} sx={{ p: 1.5, border: '1px solid #334155', borderRadius: 1 }}>
-                    <Typography color="text.secondary" variant="body2">{label}</Typography>
-                    <Typography variant="h6">{value}</Typography>
+                  <Box key={label} sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, py: 0.4 }}>
+                    <Typography color="text.secondary" variant="body2" sx={{ minWidth: 0 }}>{label}</Typography>
+                    <Typography variant="body2" sx={{ fontWeight: 600, flexShrink: 0 }}>{value}</Typography>
                   </Box>
                 ))}
               </Box>
+              {Array.isArray(summary.coverage_limitations) && summary.coverage_limitations.length > 0 && (
+                <Box sx={{ mt: 2 }}>
+                  <Typography variant="subtitle2">Giới hạn kiểm thử</Typography>
+                  <Box component="ul" sx={{ mt: 0.5, mb: 0, pl: 2.5 }}>
+                    {summary.coverage_limitations.map((limitation, index) => (
+                      <Typography component="li" key={`${limitation}-${index}`} variant="body2" color="text.secondary">
+                        {localizeReportText(limitation)}
+                      </Typography>
+                    ))}
+                  </Box>
+                </Box>
+              )}
               </Box>
             </Box>
 
@@ -3289,6 +3318,7 @@ function App() {
                     target={scanResultsTarget || target}
                     findings={findings}
                     fileDiscoveryError={fileDiscoveryError}
+                    endpointModuleAssessments={endpointModuleAssessments}
                   />
                 )}
               </CardContent>
@@ -3402,7 +3432,6 @@ function App() {
                         {localizeReportText(stage.stage)}: {localizeReportText(stage.status)}{stage.detail ? ` - ${localizeReportText(stage.detail)}` : ''}
                       </Typography>
                     ))}
-                    <MemoizedExecutiveSummary summary={summary} />
                   </Box>
 
                   <Box component="details" sx={{ mt: 2 }}>
