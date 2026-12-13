@@ -273,6 +273,44 @@ def _normalized_scope_hostname(value):
     return (urlsplit(normalized).hostname or "").lower()
 
 
+def _normalized_endpoint_identity(origin, method, path, query=None):
+    if not isinstance(origin, str) or not isinstance(method, str) or not isinstance(path, str):
+        return None
+    try:
+        normalized_origin = _normalized_scope_origin(origin)
+    except (ValueError, HTTPException):
+        return None
+    normalized_method = method.strip().upper()
+    normalized_path = path if path.startswith("/") else f"/{path}"
+    normalized_query = query if isinstance(query, str) else ""
+    return (
+        normalized_origin,
+        normalized_method,
+        normalized_path,
+        normalized_query,
+    )
+
+
+def _discovery_record_origin(record, fallback_origin=None):
+    if not isinstance(record, dict):
+        return fallback_origin
+    candidate = (
+        record.get("resolved_url")
+        or record.get("verification_url")
+        or record.get("url")
+    )
+    if isinstance(candidate, str):
+        try:
+            parsed = urlsplit(candidate)
+            if parsed.scheme and parsed.netloc:
+                return _normalized_scope_origin(
+                    urlunsplit((parsed.scheme, parsed.netloc, "", "", ""))
+                )
+        except (ValueError, HTTPException):
+            pass
+    return fallback_origin
+
+
 def _discovered_url_origins(file_result):
     origins = set()
     records = file_result.get("results", []) if isinstance(file_result, dict) else []
@@ -1019,6 +1057,23 @@ def _jwt_inventory_candidates(
                 "Discovery returned HTML rather than an API response; SPA fallback "
                 "content is not a JWT endpoint candidate."
             )
+        sources = record.get("sources")
+        source_set = (
+            {source for source in sources if isinstance(source, str)}
+            if isinstance(sources, list)
+            else set()
+        )
+        if (
+            reason is None
+            and status_code == 200
+            and not content_type
+            and "kiterunner" in source_set
+            and record.get("verification_status") != "verified"
+        ):
+            reason = (
+                "Kiterunner returned HTTP 200 without Content-Type evidence; "
+                "endpoint verification has not confirmed an API response."
+            )
         if (
             reason is None
             and record.get("verification_status") != "verified"
@@ -1251,10 +1306,13 @@ def _normalize_discovery_results(records):
         route_url = record.get("resolved_url") or record.get("verification_url") or record.get("url")
         try:
             parsed = urlsplit(route_url or "")
+            method = str(record.get("method") or "").upper()
             route_identity = (
+                method,
                 parsed.scheme.lower(),
                 parsed.netloc.lower(),
                 parsed.path.rstrip("/") or "/",
+                parsed.query,
             )
         except ValueError:
             continue
@@ -1299,10 +1357,13 @@ def _normalize_discovery_results(records):
             )
             try:
                 parsed = urlsplit(route_url or "")
+                method = str(record.get("method") or "").upper()
                 route_identity = (
+                    method,
                     parsed.scheme.lower(),
                     parsed.netloc.lower(),
                     parsed.path.rstrip("/") or "/",
+                    parsed.query,
                 )
                 related_endpoint_evidence = any(
                     other is not record
@@ -1467,6 +1528,7 @@ def _correlate_discoveries(
             (method, url),
             {
                 "url": url,
+                "query": None,
                 "method": method,
                 "status_code": status,
                 "content_type": None,
@@ -1475,6 +1537,11 @@ def _correlate_discoveries(
                 "evidence": [],
             },
         )
+        if isinstance(resolved_url, str):
+            try:
+                record["query"] = urlsplit(resolved_url).query or None
+            except ValueError:
+                pass
         if source not in record["sources"]:
             record["sources"].append(source)
         if status is not None:
@@ -1503,6 +1570,17 @@ def _correlate_discoveries(
                 correlated = dict(endpoint)
                 correlated.update(
                     {
+                        "origin": (
+                            urlunsplit(
+                                (
+                                    urlsplit(result_origin).scheme.lower(),
+                                    urlsplit(result_origin).netloc.lower(),
+                                    "",
+                                    "",
+                                    "",
+                                )
+                            )
+                        ),
                         "path": path,
                         "method": method,
                         "discovery_sources": [],
@@ -1586,7 +1664,7 @@ def _correlate_discoveries(
                 parsed_url.scheme.lower(),
                 parsed_url.netloc.lower(),
                 parsed_url.path or "/",
-                "",
+                parsed_url.query,
                 "",
             )
         )
@@ -1617,6 +1695,7 @@ def _correlate_discoveries(
             discovery_identity,
             {
                 "url": discovered_url,
+                "query": parsed_url.query or None,
                 "original_url": (
                     observed_url
                     if isinstance(observed_url, str) and observed_url.startswith("/")
@@ -1747,6 +1826,18 @@ def _correlate_discoveries(
         identity = (method, path)
         existing = analyzed_endpoints.get(identity)
         if existing:
+            existing.setdefault(
+                "origin",
+                urlunsplit(
+                    (
+                        security_parts.scheme.lower(),
+                        security_parts.netloc.lower(),
+                        "",
+                        "",
+                        "",
+                    )
+                ),
+            )
             if "javascript" not in existing["discovery_sources"]:
                 existing["discovery_sources"].append("javascript")
             existing["discovery_evidence"].extend(file_result.get("evidence", []))
@@ -1758,6 +1849,17 @@ def _correlate_discoveries(
                 ]
         else:
             analyzed_endpoints[identity] = {
+                "origin": (
+                    urlunsplit(
+                        (
+                            security_parts.scheme.lower(),
+                            security_parts.netloc.lower(),
+                            "",
+                            "",
+                            "",
+                        )
+                    )
+                ),
                 "method": method,
                 "path": path,
                 "responses": (
@@ -1780,7 +1882,11 @@ def _correlate_discoveries(
 
 def _set_security_dispositions(discovery_results, endpoint_assessments, target, fallback_reason):
     assessments_by_identity = {
-        (item.get("method"), item.get("path")): item
+        _normalized_endpoint_identity(
+            item.get("origin"),
+            item.get("method"),
+            item.get("path"),
+        ): item
         for item in endpoint_assessments
     }
     target_parts = urlsplit(target)
@@ -1807,7 +1913,12 @@ def _set_security_dispositions(discovery_results, endpoint_assessments, target, 
         )
         assessment = (
             assessments_by_identity.get(
-                (item.get("method"), item_url.path or "/")
+                _normalized_endpoint_identity(
+                    target,
+                    item.get("method"),
+                    item_url.path or "/",
+                    item_url.query,
+                )
             )
             if same_security_origin and item_url
             else None
@@ -3098,6 +3209,7 @@ async def _run_scan_pipeline(
         for category in ("actionable", "not_found", "blocked", "inconclusive")
     }
     unique_discovery_identities = set()
+    verified_api_identities = set()
     for endpoint in discovery_results:
         if not isinstance(endpoint, dict):
             continue
@@ -3160,17 +3272,35 @@ async def _run_scan_pipeline(
                     scope_origin,
                     parsed_endpoint_url.path,
                     method,
+                    parsed_endpoint_url.query,
                 )
             )
+            content_type = _endpoint_content_type(endpoint)
+            status_code = _endpoint_status(endpoint)
+            if (
+                endpoint.get("verification_status") == "verified"
+                or content_type
+                and content_type not in {"text/html", "application/xhtml+xml"}
+                and status_code in {200, 201, 202, 204, 401, 403}
+            ):
+                verified_api_identities.add(
+                    (
+                        scope_origin,
+                        parsed_endpoint_url.path,
+                        method,
+                        parsed_endpoint_url.query,
+                    )
+                )
+    report_module_assessments = report.get("endpoint_module_assessments", [])
     module_assessments_by_identity = {
         (
-            _normalized_scope_origin(item.get("origin"))
-            if item.get("origin")
-            else None,
+            _normalized_scope_origin(item["origin"]),
             str(item.get("method") or "").upper(),
             item.get("path"),
+            item.get("query") or "",
         ): item.get("module_assessments", {})
-        for item in report.get("endpoint_module_assessments", [])
+        for item in report_module_assessments
+        if isinstance(item.get("origin"), str)
     }
     gateway_assessments_by_identity = {}
     gateway_report = report.get("gateway_bypass") or {}
@@ -3195,6 +3325,7 @@ async def _run_scan_pipeline(
                 normalized_gateway_origin,
                 str(gateway_endpoint.get("method") or "").upper(),
                 gateway_endpoint.get("path"),
+                "",
             )
             gateway_execution_error = any(
                 isinstance(response, dict) and response.get("error")
@@ -3242,21 +3373,58 @@ async def _run_scan_pipeline(
             except (ValueError, HTTPException):
                 excluded_origin = None
             exclusion_by_identity.setdefault(
-                (excluded_origin, excluded_method, excluded_url.path),
+                (
+                    excluded_origin,
+                    excluded_method,
+                    excluded_url.path,
+                    excluded_url.query,
+                ),
                 exclusion.get("reason")
                 or "Endpoint was excluded from the security test inventory.",
             )
     gateway_enabled = gateway_bypass_testing
+    security_inventory_identities = set()
+    for item in endpoints_for_testing:
+        if not isinstance(item, dict):
+            continue
+        item_url = (
+            item.get("resolved_url")
+            or item.get("verification_url")
+            or item.get("url")
+            or ""
+        )
+        try:
+            parsed_url = urlsplit(item_url)
+            parsed_path = urlsplit(item.get("path") or parsed_url.path or "/")
+        except ValueError:
+            continue
+        if not parsed_url.scheme or not parsed_url.netloc:
+            continue
+        endpoint_identity = _normalized_endpoint_identity(
+            urlunsplit(
+                (
+                    parsed_url.scheme,
+                    parsed_url.netloc,
+                    "",
+                    "",
+                    "",
+                )
+            ),
+            str(item.get("method") or "").upper(),
+            parsed_path.path or "/",
+            item.get("query") or parsed_path.query or parsed_url.query,
+        )
+        if endpoint_identity is not None:
+            security_inventory_identities.add(endpoint_identity)
     endpoint_module_assessments = []
-    for endpoint_origin, path, method in sorted(unique_discovery_identities):
-        identity = (endpoint_origin, method, path)
+    for endpoint_origin, path, method, query in sorted(unique_discovery_identities):
+        identity = (endpoint_origin, method, path, query)
         module_assessments = (
             module_assessments_by_identity.get(identity)
-            or module_assessments_by_identity.get((None, method, path))
         )
         exclusion_reason = (
             exclusion_by_identity.get(identity)
-            or exclusion_by_identity.get((None, method, path))
+            or exclusion_by_identity.get((None, method, path, query))
         )
         dynamic_path = bool(re.search(r"\{[^/}]+\}|(?<![\w]):[A-Za-z_$][\w$]*(?=/|$)", path))
         invalid_api_route = bool(
@@ -3358,27 +3526,88 @@ async def _run_scan_pipeline(
             for item in module_assessments.values()
             if isinstance(item, dict)
         )
+        eligible = False
+        if identity in security_inventory_identities:
+            for module_name, item in module_assessments.items():
+                if not isinstance(item, dict) or not item.get("enabled"):
+                    continue
+                if item.get("eligible") is True or item.get("selected") is True:
+                    eligible = True
+                    break
+                if (
+                    item.get("applicable") is True
+                    and item.get("status") in {"tested", "passive_only"}
+                ):
+                    eligible = True
+                    break
         endpoint_module_assessments.append(
             {
                 "origin": endpoint_origin,
                 "method": method,
                 "path": path,
+                "query": query,
+                "discovery_candidate": True,
                 "module_assessments": module_assessments,
                 "actually_tested": actually_tested,
-                "eligible": any(
-                    item.get("enabled")
-                    and item.get("applicable", item.get("status") != "not_applicable")
-                    for item in module_assessments.values()
-                    if isinstance(item, dict)
-                ),
+                "eligible": eligible,
+            }
+        )
+    endpoint_assessment_identities = {
+        _normalized_endpoint_identity(
+            item.get("origin"),
+            item.get("method"),
+            item.get("path"),
+            item.get("query"),
+        )
+        for item in endpoint_module_assessments
+    }
+    for item in report_module_assessments:
+        if not isinstance(item, dict) or item.get("discovery_candidate", True):
+            continue
+        module_assessments = item.get("module_assessments") or {}
+        bola_state = module_assessments.get("bola") or {}
+        has_sent_detail = any(
+            isinstance(request, dict)
+            and request.get("request_type") == "detail"
+            and request.get("sent") is True
+            for request in bola_state.get("requests", [])
+        )
+        identity = _normalized_endpoint_identity(
+            item.get("origin"),
+            item.get("method"),
+            item.get("path"),
+            item.get("query"),
+        )
+        if (
+            not has_sent_detail
+            or identity is None
+            or identity in endpoint_assessment_identities
+        ):
+            continue
+        endpoint_assessment_identities.add(identity)
+        endpoint_module_assessments.append(
+            {
+                "origin": item.get("origin"),
+                "method": item.get("method"),
+                "path": item.get("path"),
+                "query": item.get("query") or "",
+                "discovery_candidate": False,
+                "module_assessments": module_assessments,
+                "actually_tested": True,
+                "eligible": True,
             }
         )
     report["endpoint_module_assessments"] = endpoint_module_assessments
     report["summary"]["security_discovered_endpoint_count"] = len(
-        endpoint_module_assessments
+        unique_discovery_identities
     )
     report["summary"]["security_eligible_endpoint_count"] = sum(
         1 for item in endpoint_module_assessments if item.get("eligible")
+    )
+    report["summary"]["discovery_candidate_count"] = len(discovery_results)
+    report["summary"]["verified_api_endpoint_count"] = len(verified_api_identities)
+    report["summary"]["actionable_discovery_endpoint_count"] = (
+        len(discovery_results) - discovery_category_counts["not_found"]
     )
     report["summary"]["security_actually_tested_endpoint_count"] = sum(
         1 for item in endpoint_module_assessments if item.get("actually_tested")
@@ -3411,6 +3640,11 @@ async def _run_scan_pipeline(
         {
             "scan_mode": scan_mode,
             "jwt_authentication_workflow": login_summary,
+            "discovery_candidate_count": len(discovery_results),
+            "verified_api_endpoint_count": len(verified_api_identities),
+            "actionable_discovery_endpoint_count": (
+                len(discovery_results) - discovery_category_counts["not_found"]
+            ),
             "total_endpoints": discovered_count,
             "discovered_endpoints": discovered_count,
             "discovery_inventory_records": len(discovery_results),

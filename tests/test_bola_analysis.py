@@ -222,7 +222,116 @@ class BolaAnalyzerTests(unittest.TestCase):
         self.assertNotIn("secret-password", serialized)
         self.assertNotIn("secret-token", serialized)
 
-    def test_five_item_collection_records_intentional_traversal_limit(self):
+    def test_direct_and_nested_collections_capture_generic_resource_ids(self):
+        bodies = (
+            ([{"orderID": 11, "title": "first"}], "11"),
+            (
+                {
+                    "payload": {
+                        "data": {
+                            "orders": [{"orderUUID": "order-x", "title": "nested"}]
+                        }
+                    }
+                },
+                "order-x",
+            ),
+        )
+        for body, expected_id in bodies:
+            with self.subTest(body=body):
+                response = httpx.Response(
+                    200,
+                    json=body,
+                    request=httpx.Request("GET", "http://localhost/api/orders"),
+                )
+                evidence = AuthenticationTest._response_evidence(response)
+                status, _ = BolaAnalyzer._baseline_status(evidence)
+                typed = BolaAnalyzer._typed_identifiers(evidence, "order")
+
+                self.assertEqual(status, "complete")
+                self.assertIn(expected_id, [item["value"] for item in typed])
+
+    def test_empty_collection_is_complete_but_distinct_from_unrecognized(self):
+        response = httpx.Response(
+            200,
+            json={"data": {"items": []}},
+            request=httpx.Request("GET", "http://localhost/api/orders"),
+        )
+        evidence = AuthenticationTest._response_evidence(response)
+
+        self.assertTrue(evidence["empty_collection_observed"])
+        self.assertEqual(BolaAnalyzer._baseline_status(evidence)[0], "empty")
+        self.assertEqual(
+            BolaAnalyzer._baseline_completeness("empty"),
+            "complete",
+        )
+        self.assertEqual(
+            BolaAnalyzer._baseline_status(
+                {
+                    **evidence,
+                    "empty_collection_observed": False,
+                }
+            )[0],
+            "unrecognized",
+        )
+        no_response = self.analyzer.analyze(
+            [
+                {
+                    "method": "GET",
+                    "path": "/api/orders",
+                    "classification": "resource_collection",
+                    "authenticated_session_check": {
+                        "request_attempted": True,
+                        "evidence": None,
+                    },
+                }
+            ]
+        )
+        self.assertEqual(no_response["baselines"][0]["baseline_status"], "no_response")
+
+    def test_pagination_and_denial_have_explicit_baseline_states(self):
+        paginated = httpx.Response(
+            200,
+            json={
+                "items": [{"id": 1, "name": "one"}],
+                "page": {"hasNextPage": True},
+            },
+            request=httpx.Request("GET", "http://localhost/api/orders"),
+        )
+        denied = httpx.Response(
+            403,
+            json={"detail": "forbidden"},
+            request=httpx.Request("GET", "http://localhost/api/orders"),
+        )
+
+        self.assertEqual(
+            BolaAnalyzer._baseline_status(
+                AuthenticationTest._response_evidence(paginated)
+            )[0],
+            "partial",
+        )
+        self.assertEqual(
+            BolaAnalyzer._baseline_status(
+                AuthenticationTest._response_evidence(denied)
+            )[0],
+            "denied",
+        )
+
+    def test_collection_evidence_depth_is_bounded_and_reported(self):
+        body = {"id": 1, "name": "deep"}
+        for _ in range(AuthenticationTest.MAX_EVIDENCE_DEPTH + 3):
+            body = {"data": body}
+        response = httpx.Response(
+            200,
+            json=body,
+            request=httpx.Request("GET", "http://localhost/api/orders"),
+        )
+
+        evidence = AuthenticationTest._body_evidence(response)
+
+        self.assertTrue(evidence["body_summary_partial"])
+        self.assertIn("json_depth_limit", evidence["evidence_limitations"])
+
+    def test_five_item_collection_keeps_full_analysis_ids_beyond_preview(self):
         response = httpx.Response(
             200,
             json={
@@ -242,12 +351,17 @@ class BolaAnalyzerTests(unittest.TestCase):
             }
         )
 
-        self.assertEqual(len(evidence["resource_identifiers"]), 3)
+        self.assertEqual(len(evidence["resource_identifiers"]), 5)
+        self.assertEqual(len(evidence["resource_record_samples"]), 3)
+        self.assertEqual(evidence["resource_record_sample_count"], 3)
+        self.assertEqual(evidence["resource_record_count_observed"], 5)
         self.assertTrue(evidence["body_summary_partial"])
+        self.assertFalse(evidence["analysis_summary_partial"])
+        self.assertTrue(evidence["evidence_preview_partial"])
+        self.assertIn("resource_record_sample_limit", evidence["evidence_limitations"])
         self.assertFalse(evidence["body_truncated"])
-        self.assertIn("array_item_traversal_limit", evidence["evidence_limitations"])
-        self.assertEqual(status, "partial")
-        self.assertIn("intentionally limited", reason)
+        self.assertEqual(status, "complete")
+        self.assertIn("parseable", reason)
         self.assertNotIn("response content exceeded", reason)
 
     def test_traversal_limit_configuration_is_bounded_and_reported(self):
@@ -275,7 +389,9 @@ class BolaAnalyzerTests(unittest.TestCase):
             [item["value"] for item in evidence["resource_identifiers"]],
             ["1", "2", "3", "4", "5"],
         )
-        self.assertFalse(evidence["body_summary_partial"])
+        self.assertTrue(evidence["body_summary_partial"])
+        self.assertFalse(evidence["analysis_summary_partial"])
+        self.assertTrue(evidence["evidence_preview_partial"])
         self.assertEqual(status, "complete")
 
     def test_traversal_limit_still_marks_unexamined_array_items_partial(self):
@@ -924,6 +1040,12 @@ class BolaAnalyzerTests(unittest.TestCase):
         order_collection = next(
             item for item in analyzed if item["path"] == "/api/orders"
         )
+        baseline = order_collection["bola_baseline"]
+        self.assertTrue(baseline["request_attempted"])
+        self.assertEqual(baseline["request_identity"]["origin"], "http://127.0.0.1:8085")
+        self.assertEqual(baseline["request_identity"]["method"], "GET")
+        self.assertEqual(baseline["request_identity"]["path"], "/api/orders")
+        self.assertTrue(baseline["request_id"])
         self.assertTrue(order_collection["jwt_selected"])
         self.assertEqual(order_collection["jwt_selection_budget"]["used"], 1)
         self.assertEqual(order_collection["jwt_selection_budget"]["remaining"], 0)
@@ -946,12 +1068,39 @@ class BolaAnalyzerTests(unittest.TestCase):
         )
         self.assertEqual(
             [item["assessment"] for item in sent_tests],
-            ["potential", "potential", "not_detected"],
+            ["inconclusive", "inconclusive", "not_detected"],
         )
+        self.assertTrue(all(item.get("request_id") for item in sent_tests))
+        collection_bola = order_collection["module_assessments"]["bola"]
+        self.assertEqual(collection_bola["request_count"], 1)
+        self.assertEqual(
+            collection_bola["requests"][0]["request_identity"]["path"],
+            "/api/orders",
+        )
+        for sent_test in sent_tests:
+            detail_endpoint = next(
+                item for item in analyzed if item["path"] == sent_test["path"]
+            )
+            detail_bola = detail_endpoint["module_assessments"]["bola"]
+            self.assertEqual(detail_bola["status"], "tested")
+            detail_requests = [
+                item
+                for item in detail_bola["requests"]
+                if item["request_type"] == "detail"
+            ]
+            self.assertEqual(len(detail_requests), 1)
+            self.assertEqual(
+                detail_bola["request_count"],
+                len(detail_bola["requests"]),
+            )
+            self.assertEqual(
+                detail_requests[0]["request_identity"]["path"],
+                sent_test["path"],
+            )
         self.assertEqual(
             sent_tests[0]["finding_status"],
-            "potential",
-            "Out-of-baseline and owner-field mismatch do not establish an authorization-policy violation.",
+            "inconclusive",
+            "An incomplete baseline cannot support an absence comparison.",
         )
         self.assertEqual(
             [
@@ -982,7 +1131,7 @@ class BolaAnalyzerTests(unittest.TestCase):
             "differs_from_authenticated_baseline",
         )
         self.assertIn(
-            "do not establish authorization policy or actual resource ownership",
+            "baseline is incomplete",
             sent_tests[0]["reason"],
         )
         self.assertEqual(
@@ -1019,10 +1168,22 @@ class BolaAnalyzerTests(unittest.TestCase):
         report = build_pentest_report(analyzed)
         self.assertEqual(report["summary"]["request_count"], 3)
         self.assertEqual(report["summary"]["bola_active_request_count"], 3)
+        self.assertEqual(report["summary"]["bola_baseline_request_count"], 2)
+        self.assertEqual(
+            report["summary"]["bola_baseline_request_count_by_endpoint"][
+                "http://127.0.0.1:8085|GET /api/orders"
+            ],
+            1,
+        )
+        self.assertEqual(
+            report["summary"]["bola_detail_request_count_by_endpoint"][
+                "http://127.0.0.1:8085|GET /api/orders/2"
+            ],
+            1,
+        )
         self.assertEqual(
             report["summary"]["bola_active_potential_count"],
-            2,
-            "The two owner-mismatch results remain potential until access policy is established.",
+            0,
         )
         self.assertIn(
             "Pagination indicates additional collection data",
@@ -1037,8 +1198,7 @@ class BolaAnalyzerTests(unittest.TestCase):
             for finding in report["findings"]
             if finding["test_case"] == "active_bola_detail"
         ]
-        self.assertEqual(len(active_findings), 2)
-        self.assertTrue(all(finding["status"] == "potential" for finding in active_findings))
+        self.assertEqual(len(active_findings), 0)
 
     def test_full_scan_selects_all_eligible_groups_without_probing_auth_or_templates(self):
         requests = []
@@ -1342,7 +1502,7 @@ class BolaAnalyzerTests(unittest.TestCase):
         )
         self.assertEqual(
             report["summary"]["security_actually_tested_endpoint_count"],
-            2,
+            4,
         )
         self.assertTrue(
             all(
@@ -1350,6 +1510,208 @@ class BolaAnalyzerTests(unittest.TestCase):
                 for item in report["endpoint_assessments"]
             )
         )
+
+    def test_security_eligible_is_not_inferred_from_not_tested_status(self):
+        endpoint = {
+            "method": "GET",
+            "path": "/api/fallback",
+            "origin": "http://127.0.0.1:8085",
+            "discovery_source": "discovery",
+            "jwt_eligible": False,
+            "module_assessments": {
+                "jwt_authentication": {
+                    "enabled": True,
+                    "applicable": True,
+                    "status": "not_tested",
+                    "eligible": False,
+                    "selected": False,
+                },
+            },
+        }
+        report = build_pentest_report([endpoint])
+        self.assertEqual(
+            report["summary"]["security_eligible_endpoint_count"],
+            0,
+        )
+
+    def test_bola_detail_request_is_counted_by_actual_endpoint_identity(self):
+        endpoint = {
+            "method": "GET",
+            "path": "/api/orders",
+            "origin": "http://127.0.0.1:8085",
+            "active_bola_tests": [
+                {
+                    "method": "GET",
+                    "path": "/api/orders/1",
+                    "origin": "http://127.0.0.1:8085",
+                    "collection_endpoint": "/api/orders",
+                    "request_id": "detail-request-1",
+                    "request_identity": {
+                        "origin": "http://127.0.0.1:8085",
+                        "method": "GET",
+                        "path": "/api/orders/1",
+                        "query": "",
+                    },
+                    "sent": True,
+                    "route_template": "/api/orders/{id}",
+                }
+            ],
+        }
+        report = build_pentest_report([endpoint])
+        allocations = report["summary"]["bola_detail_request_count_by_endpoint"]
+        self.assertEqual(
+            allocations[
+                "http://127.0.0.1:8085|GET /api/orders/1"
+            ],
+            1,
+        )
+
+    def test_sent_detail_request_without_discovery_row_gets_request_endpoint_assessment(self):
+        endpoint = {
+            "method": "GET",
+            "path": "/api/orders",
+            "origin": "http://127.0.0.1:8085",
+            "discovery_source": "discovery",
+            "active_bola_tests": [
+                {
+                    "method": "GET",
+                    "path": "/api/orders/41",
+                    "origin": "http://127.0.0.1:8085",
+                    "collection_endpoint": "/api/orders",
+                    "candidate_id": "candidate-41",
+                    "request_id": "request-41",
+                    "request_identity": {
+                        "origin": "http://127.0.0.1:8085",
+                        "method": "GET",
+                        "path": "/api/orders/41",
+                        "query": "",
+                    },
+                    "sent": True,
+                    "route_template": "/api/orders/{id}",
+                    "assessment": "inconclusive",
+                }
+            ],
+        }
+
+        report = build_pentest_report([endpoint])
+        detail_assessment = next(
+            item
+            for item in report["endpoint_module_assessments"]
+            if item["path"] == "/api/orders/41"
+        )
+
+        self.assertFalse(detail_assessment["discovery_candidate"])
+        self.assertTrue(detail_assessment["eligible"])
+        self.assertTrue(detail_assessment["actually_tested"])
+        self.assertEqual(detail_assessment["module_assessments"]["bola"]["request_count"], 1)
+        self.assertEqual(report["summary"]["security_discovered_endpoint_count"], 1)
+        self.assertEqual(report["summary"]["security_actually_tested_endpoint_count"], 1)
+
+    def test_endpoint_assessments_keep_method_and_query_in_identity(self):
+        endpoints = [
+            {
+                "method": "GET",
+                "path": "/api/orders?state=open",
+                "origin": "http://127.0.0.1:8085",
+                "discovery_source": "discovery",
+                "module_assessments": {
+                    "bola": {
+                        "enabled": True,
+                        "status": "tested",
+                        "request_count": 1,
+                    }
+                },
+            },
+            {
+                "method": "GET",
+                "path": "/api/orders?state=closed",
+                "origin": "http://127.0.0.1:8085",
+                "discovery_source": "discovery",
+                "module_assessments": {
+                    "bola": {
+                        "enabled": True,
+                        "status": "tested",
+                        "request_count": 1,
+                    }
+                },
+            },
+            {
+                "method": "POST",
+                "path": "/api/orders?state=open",
+                "origin": "http://127.0.0.1:8085",
+                "discovery_source": "discovery",
+                "module_assessments": {
+                    "bola": {
+                        "enabled": True,
+                        "status": "tested",
+                        "request_count": 1,
+                    }
+                },
+            },
+        ]
+
+        report = build_pentest_report(endpoints)
+        identities = {
+            (item["method"], item["path"], item["query"])
+            for item in report["endpoint_module_assessments"]
+        }
+
+        self.assertEqual(len(identities), 3)
+        self.assertIn(("GET", "/api/orders", "state=open"), identities)
+        self.assertIn(("GET", "/api/orders", "state=closed"), identities)
+        self.assertIn(("POST", "/api/orders", "state=open"), identities)
+
+    def test_active_bola_collection_deduplicates_only_cross_location_copy(self):
+        duplicate = {
+            "test_type": "active_bola_detail",
+            "request_id": "request-1",
+            "method": "GET",
+            "path": "/api/orders/1",
+            "route_template": "/api/orders/{id}",
+            "identifier_out_of_baseline": True,
+            "sent": True,
+            "outcome": "confirmed",
+            "assessment": "confirmed",
+        }
+        endpoint = {
+            "method": "GET",
+            "path": "/api/orders",
+            "origin": "http://127.0.0.1:8085",
+            "active_bola_tests": [dict(duplicate)],
+            "test_results": [
+                {
+                    "test_module": "jwt_authentication",
+                    "active_bola_tests": [dict(duplicate)],
+                    "test_cases": [],
+                }
+            ],
+        }
+        report = build_pentest_report([endpoint], scan_mode="standard")
+        self.assertEqual(report["summary"]["bola_detail_request_count"], 1)
+
+        real_two_requests = [
+            dict(
+                duplicate,
+                request_id="request-2",
+                identifier_out_of_baseline=True,
+            ),
+            dict(
+                duplicate,
+                request_id="request-3",
+                identifier_out_of_baseline=True,
+                http_status=200,
+            ),
+        ]
+        endpoint["active_bola_tests"] = real_two_requests
+        endpoint["test_results"] = []
+        report = build_pentest_report([endpoint], scan_mode="standard")
+        self.assertEqual(report["summary"]["bola_detail_request_count"], 2)
+        active_findings = [
+            item
+            for item in report["findings"]
+            if item["test_case"] == "active_bola_detail"
+        ]
+        self.assertEqual(len(active_findings), 2)
 
     def test_active_bola_does_not_send_without_authenticated_baseline(self):
         response = httpx.Response(
@@ -1386,6 +1748,41 @@ class BolaAnalyzerTests(unittest.TestCase):
         self.assertFalse(results[0]["response_received"])
         self.assertEqual(results[0]["baseline_status"], "unavailable")
         self.assertIn("Authenticated session is unavailable", results[0]["reason"])
+
+    def test_denied_collection_baseline_is_not_reported_as_missing_session(self):
+        denied = httpx.Response(
+            403,
+            json={"detail": "forbidden"},
+            request=httpx.Request("GET", "http://127.0.0.1:8085/api/orders"),
+        )
+        observed_detail = httpx.Response(
+            200,
+            json={"order": {"id": 9, "amount": 90}},
+            request=httpx.Request("GET", "http://127.0.0.1:8085/api/orders/9"),
+        )
+        with patch.object(AuthenticationTest, "_run_http_request") as request:
+            results = AuthenticationTest()._active_bola_test_results(
+                target="http://127.0.0.1:8085",
+                collection_path="/api/orders",
+                resource_type="order",
+                route_templates=[
+                    {
+                        "collection_path": "/api/orders",
+                        "template": "/api/orders/{id}",
+                        "placeholder": "{id}",
+                    }
+                ],
+                responses={"observed": observed_detail},
+                authenticated_evidence=AuthenticationTest._response_evidence(denied),
+                authenticated_headers={"Authorization": "Bearer lab-token"},
+                budget_state={"configured": 1, "used": 0},
+            )
+
+        request.assert_not_called()
+        self.assertEqual(results[0]["baseline_status"], "denied")
+        self.assertFalse(results[0]["sent"])
+        self.assertIn("collection request was denied", results[0]["reason"])
+        self.assertNotIn("session is unavailable", results[0]["reason"])
 
     def test_active_bola_reports_candidates_beyond_per_collection_safety_cap(self):
         evidence = captured_evidence(

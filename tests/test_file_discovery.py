@@ -789,7 +789,7 @@ class FileDiscoveryTests(unittest.TestCase):
         result = asyncio.run(
             FileDiscovery(httpx.MockTransport(handler)).scan(
                 FRONTEND,
-                wordlist="robots.txt\nmissing\nfake-route",
+                wordlist="robots.txt\nmissing\nfake-route\nnested/deep/fallback",
                 requests_per_second=5,
                 analyze_javascript=False,
             )
@@ -798,6 +798,10 @@ class FileDiscoveryTests(unittest.TestCase):
         self.assertEqual(by_path["/robots.txt"]["verification_status"], "verified")
         self.assertEqual(by_path["/missing"]["verification_status"], "not_found")
         self.assertEqual(by_path["/fake-route"]["verification_status"], "not_found")
+        self.assertEqual(
+            by_path["/nested/deep/fallback"]["verification_status"],
+            "not_found",
+        )
 
     def test_gateway_verification_never_requests_external_script_origin(self):
         requests = []

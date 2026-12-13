@@ -6,7 +6,7 @@ import logging
 import os
 import re
 import secrets
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
 import httpx
 
@@ -43,6 +43,8 @@ class AuthenticationTest:
     TIMEOUT_SECONDS = 8
     MAX_EVIDENCE_RECORDS = 3
     MAX_EVIDENCE_TRAVERSAL_LIMIT = 25
+    MAX_EVIDENCE_ANALYSIS_IDENTIFIERS = 250
+    MAX_EVIDENCE_DEPTH = 20
     MAX_EVIDENCE_FIELDS = 20
     MAX_EVIDENCE_NODES = 250
     MAX_EVIDENCE_BODY_BYTES = 1024 * 1024
@@ -455,6 +457,7 @@ class AuthenticationTest:
                 "reason": "Authenticated BOLA evidence uses GET endpoints only.",
                 "evidence": None,
             }
+        request_id = secrets.token_hex(16)
         try:
             url = self._scope_url(target, path)
             response = self._run_http_request(method, url, headers=headers)
@@ -462,6 +465,7 @@ class AuthenticationTest:
             return {
                 "status": "error",
                 "request_attempted": False,
+                "request_id": None,
                 "reason": str(exc),
                 "evidence": None,
             }
@@ -469,6 +473,7 @@ class AuthenticationTest:
             return {
                 "status": "error",
                 "request_attempted": True,
+                "request_id": request_id,
                 "reason": "Authenticated endpoint request timed out.",
                 "evidence": None,
             }
@@ -476,6 +481,7 @@ class AuthenticationTest:
             return {
                 "status": "error",
                 "request_attempted": True,
+                "request_id": request_id,
                 "reason": (
                     "Authenticated endpoint request failed to reach the configured target."
                 ),
@@ -484,6 +490,7 @@ class AuthenticationTest:
         return {
             "status": "tested",
             "request_attempted": True,
+            "request_id": request_id,
             "reason": "Authenticated session was used for the discovered GET endpoint.",
             "evidence": self._response_evidence(response),
         }
@@ -530,7 +537,7 @@ class AuthenticationTest:
     def _evidence_traversal_limit(cls):
         configured = os.environ.get("MICROSCAN_EVIDENCE_TRAVERSAL_LIMIT", "").strip()
         if not configured:
-            return cls.MAX_EVIDENCE_RECORDS
+            return cls.MAX_EVIDENCE_TRAVERSAL_LIMIT
         try:
             limit = int(configured)
         except ValueError as exc:
@@ -550,6 +557,7 @@ class AuthenticationTest:
         traversal_limit = cls._evidence_traversal_limit()
         content = response.content
         body_too_large = len(content) > cls.MAX_EVIDENCE_BODY_BYTES
+        json_parser_depth_limited = False
         try:
             if body_too_large:
                 raise ValueError("Response body exceeds the evidence parsing limit.")
@@ -557,6 +565,10 @@ class AuthenticationTest:
         except (ValueError, json.JSONDecodeError):
             body = None
             is_json = False
+        except RecursionError:
+            body = None
+            is_json = False
+            json_parser_depth_limited = True
         else:
             is_json = True
 
@@ -565,6 +577,7 @@ class AuthenticationTest:
         resource_records = []
         resource_identifiers = []
         owner_identity_fingerprints = []
+        resource_record_count_observed = 0
         pagination = {
             "detected": False,
             "markers": [],
@@ -576,12 +589,17 @@ class AuthenticationTest:
         error_payload_observed = False
         visited_nodes = 0
         traversal_truncated = body_too_large
+        preview_truncated = False
         evidence_limitations = []
         if body_too_large:
             evidence_limitations.append("response_exceeded_evidence_parse_limit")
+        if json_parser_depth_limited:
+            evidence_limitations.append("json_parser_depth_limit")
         pagination_keys = {
             "hasmore",
             "has_more",
+            "hasnextpage",
+            "has_next_page",
             "next",
             "nextpage",
             "next_page",
@@ -616,8 +634,15 @@ class AuthenticationTest:
             parent_is_error=False,
             array_item=False,
             parent_key=None,
+            depth=0,
         ):
             nonlocal error_payload_observed, visited_nodes, traversal_truncated
+            nonlocal preview_truncated, resource_record_count_observed
+            if depth >= cls.MAX_EVIDENCE_DEPTH:
+                traversal_truncated = True
+                if "json_depth_limit" not in evidence_limitations:
+                    evidence_limitations.append("json_depth_limit")
+                return
             if visited_nodes >= cls.MAX_EVIDENCE_NODES:
                 traversal_truncated = True
                 if "json_node_traversal_limit" not in evidence_limitations:
@@ -634,7 +659,12 @@ class AuthenticationTest:
                         pagination["detected"] = True
                         if normalized_key not in pagination["markers"]:
                             pagination["markers"].append(normalized_key)
-                        if normalized_key in {"hasmore", "has_more"} and isinstance(child, bool):
+                        if normalized_key in {
+                            "hasmore",
+                            "has_more",
+                            "hasnextpage",
+                            "has_next_page",
+                        } and isinstance(child, bool):
                             pagination["has_more"] = child
                         elif normalized_key in {"next", "nextpage", "next_page", "nextcursor", "next_cursor"}:
                             pagination["next_page_available"] = child not in (None, "", False)
@@ -672,8 +702,9 @@ class AuthenticationTest:
                     and child not in (None, "")
                 ]
                 field_names = {key.lower() for key, _ in record_fields}
-                has_resource_identifier = bool(
-                    field_names & cls._RESOURCE_IDENTIFIER_FIELDS
+                has_resource_identifier = any(
+                    cls._is_resource_identifier_field(key)
+                    for key, _ in record_fields
                 )
                 has_resource_field = bool(
                     field_names & cls._RESOURCE_DATA_FIELDS
@@ -701,11 +732,8 @@ class AuthenticationTest:
                     or single_field_resource
                 )
                 if not parent_is_error and not is_error_object and record_shape:
-                    if len(resource_records) >= traversal_limit:
-                        traversal_truncated = True
-                        if "resource_record_sample_limit" not in evidence_limitations:
-                            evidence_limitations.append("resource_record_sample_limit")
-                    else:
+                    resource_record_count_observed += 1
+                    if len(resource_records) < cls.MAX_EVIDENCE_RECORDS:
                         resource_records.append(
                             {
                                 "path": path[:160],
@@ -717,56 +745,52 @@ class AuthenticationTest:
                                 },
                             }
                         )
-                        for key, child in record_fields:
-                            normalized_key = re.sub(r"[^a-z0-9]", "", key.lower())
-                            if normalized_key not in cls._OWNER_IDENTITY_FIELDS:
-                                continue
-                            fingerprint = cls._owner_fingerprint(child)
-                            if fingerprint is None:
-                                continue
-                            owner_evidence = {
-                                "field": key[:64],
-                                "fingerprint": fingerprint,
-                                "path": path[:160],
-                            }
-                            if owner_evidence not in owner_identity_fingerprints:
-                                owner_identity_fingerprints.append(owner_evidence)
-                        for key, child in record_fields:
-                            normalized_key = key.lower().replace("_", "")
-                            if not (
-                                normalized_key in cls._RESOURCE_IDENTIFIER_FIELDS
-                                or normalized_key.endswith(cls._RESOURCE_IDENTIFIER_SUFFIXES)
-                            ):
-                                continue
-                            if isinstance(child, bool) or not isinstance(child, (str, int)):
-                                continue
-                            identifier = str(child).strip()
-                            if (
-                                not identifier
-                                or len(identifier) > 128
-                                or any(ord(character) < 32 for character in identifier)
-                            ):
-                                continue
-                            if (
-                                len(resource_identifiers)
-                                >= traversal_limit * 10
-                            ):
-                                traversal_truncated = True
-                                if "resource_identifier_limit" not in evidence_limitations:
-                                    evidence_limitations.append("resource_identifier_limit")
-                                break
-                            item = {
-                                "field": key[:64],
-                                "value": identifier,
-                                "path": path[:160],
-                            }
-                            if item not in resource_identifiers:
-                                resource_identifiers.append(item)
-                            if len(resource_identifiers) >= traversal_limit * 10:
-                                traversal_truncated = True
-                                if "resource_identifier_limit" not in evidence_limitations:
-                                    evidence_limitations.append("resource_identifier_limit")
-                                break
+                    else:
+                        preview_truncated = True
+                        if "resource_record_sample_limit" not in evidence_limitations:
+                            evidence_limitations.append("resource_record_sample_limit")
+                    for key, child in record_fields:
+                        normalized_key = re.sub(r"[^a-z0-9]", "", key.lower())
+                        if normalized_key not in cls._OWNER_IDENTITY_FIELDS:
+                            continue
+                        fingerprint = cls._owner_fingerprint(child)
+                        if fingerprint is None:
+                            continue
+                        owner_evidence = {
+                            "field": key[:64],
+                            "fingerprint": fingerprint,
+                            "path": path[:160],
+                        }
+                        if owner_evidence not in owner_identity_fingerprints:
+                            owner_identity_fingerprints.append(owner_evidence)
+                    for key, child in record_fields:
+                        if not cls._is_resource_identifier_field(key):
+                            continue
+                        if isinstance(child, bool) or not isinstance(child, (str, int)):
+                            continue
+                        identifier = str(child).strip()
+                        if (
+                            not identifier
+                            or len(identifier) > 128
+                            or any(ord(character) < 32 for character in identifier)
+                        ):
+                            continue
+                        item = {
+                            "field": key[:64],
+                            "value": identifier,
+                            "path": path[:160],
+                        }
+                        if (
+                            item not in resource_identifiers
+                            and len(resource_identifiers)
+                            >= cls.MAX_EVIDENCE_ANALYSIS_IDENTIFIERS
+                        ):
+                            traversal_truncated = True
+                            if "resource_identifier_limit" not in evidence_limitations:
+                                evidence_limitations.append("resource_identifier_limit")
+                            break
+                        if item not in resource_identifiers:
+                            resource_identifiers.append(item)
 
                 for key, child in value.items():
                     key_name = str(key).lower()
@@ -785,12 +809,19 @@ class AuthenticationTest:
                         is_error,
                         False,
                         key_name,
+                        depth + 1,
                     )
             elif isinstance(value, list):
                 if not value:
                     empty_collection_paths.append(path[:160])
                 for index, child in enumerate(value[:traversal_limit]):
-                    walk(child, f"{path}[{index}]", parent_is_error, True)
+                    walk(
+                        child,
+                        f"{path}[{index}]",
+                        parent_is_error,
+                        True,
+                        depth=depth + 1,
+                    )
                 if len(value) > traversal_limit:
                     traversal_truncated = True
                     if "array_item_traversal_limit" not in evidence_limitations:
@@ -801,16 +832,19 @@ class AuthenticationTest:
 
         http_denial = response.status_code in {401, 403}
         body_denial = cls._body_indicates_denial(response)
-        record_count_observed = len(resource_records)
+        record_count_observed = resource_record_count_observed
         body_available = bool(response.content)
         return {
             "response_is_json": is_json,
             "body_available": body_available,
-            "body_summary_partial": traversal_truncated,
+            "body_summary_partial": traversal_truncated or preview_truncated,
+            "analysis_summary_partial": traversal_truncated,
+            "evidence_preview_partial": preview_truncated,
             "body_truncated": body_too_large,
             "response_body_over_evidence_limit": body_too_large,
             "evidence_limitations": evidence_limitations,
             "evidence_traversal_limit": traversal_limit,
+            "evidence_depth_limit": cls.MAX_EVIDENCE_DEPTH,
             "body_summary_limit_bytes": cls.MAX_EVIDENCE_BODY_BYTES,
             "json_keys": json_keys,
             "authorization_denial_detected": http_denial or body_denial,
@@ -819,7 +853,7 @@ class AuthenticationTest:
             "error_payload_observed": error_payload_observed,
             "resource_records_observed": record_count_observed > 0,
             "resource_record_count_observed": record_count_observed,
-            "resource_record_sample_count": record_count_observed,
+            "resource_record_sample_count": len(resource_records),
             "resource_record_samples": resource_records,
             "resource_identifiers": resource_identifiers,
             "owner_identity_fingerprints": owner_identity_fingerprints,
@@ -830,6 +864,18 @@ class AuthenticationTest:
             ],
             "identifiable_business_data": record_count_observed > 0,
         }
+
+    @classmethod
+    def _is_resource_identifier_field(cls, field):
+        normalized = re.sub(r"[^a-z0-9]", "", str(field).lower())
+        if normalized in cls._RESOURCE_IDENTIFIER_FIELDS:
+            return True
+        if normalized.endswith(("uuid", "guid")):
+            return True
+        return bool(
+            re.search(r"(?:_id|Id|ID)$", str(field))
+            and len(normalized) > 2
+        )
 
     @classmethod
     def _body_object_indicates_denial(cls, body):
@@ -999,6 +1045,20 @@ class AuthenticationTest:
     ):
         from module.bola_analysis import BolaAnalyzer
 
+        try:
+            target_parts = urlsplit(Signin.normalize_target(target))
+            target_origin = urlunsplit(
+                (
+                    target_parts.scheme.lower(),
+                    target_parts.netloc.lower(),
+                    "",
+                    "",
+                    "",
+                )
+            )
+        except (LoginConfigurationError, ValueError):
+            target_origin = str(target).rstrip("/")
+
         baseline_status, baseline_reason = (
             BolaAnalyzer._baseline_status(authenticated_evidence)
             if isinstance(authenticated_evidence, dict)
@@ -1078,6 +1138,23 @@ class AuthenticationTest:
                     {
                         "method": "GET",
                         "path": candidate_path,
+                        "origin": target_origin,
+                        "candidate_id": hashlib.sha256(
+                            f"{target_origin}|GET|{candidate_path}".encode("utf-8")
+                        ).hexdigest(),
+                        "collection_endpoint": collection_path,
+                        "collection_request_identity": {
+                            "origin": target_origin,
+                            "method": "GET",
+                            "path": collection_path,
+                            "query": "",
+                        },
+                        "request_identity": {
+                            "origin": target_origin,
+                            "method": "GET",
+                            "path": candidate_path,
+                            "query": "",
+                        },
                         "route_template": route["template"],
                         "identifier_out_of_baseline": identifier not in baseline_ids,
                         "baseline_status": baseline_status,
@@ -1088,10 +1165,15 @@ class AuthenticationTest:
 
         if not candidates:
             reason = (
-                "Authenticated session is unavailable; no detail request was sent."
+                "The authenticated collection request was denied; the login session may exist, "
+                "but its response cannot provide a BOLA baseline."
+                if baseline_status == "denied"
+                else "Authenticated session is unavailable; no detail request was sent."
                 if not isinstance(authenticated_headers, dict)
                 else "The authenticated collection baseline is unavailable."
                 if baseline_status == "unavailable"
+                else "The authenticated collection request did not return a response; no detail request was sent."
+                if baseline_status == "no_response"
                 else "No identifiers were observed in captured responses."
                 if not observed_ids
                 else "No discovered detail-route template matched this collection."
@@ -1099,8 +1181,18 @@ class AuthenticationTest:
             return [
                 {
                     "test_type": "active_bola_detail",
+                    "candidate_id": None,
+                    "request_id": None,
                     "method": "GET",
                     "path": collection_path,
+                    "origin": target_origin,
+                    "collection_endpoint": collection_path,
+                    "request_identity": {
+                        "origin": target_origin,
+                        "method": "GET",
+                        "path": collection_path,
+                        "query": "",
+                    },
                     "selected": False,
                     "sent": False,
                     "response_received": False,
@@ -1140,12 +1232,29 @@ class AuthenticationTest:
                 and not cancelled
             )
             if not isinstance(authenticated_headers, dict):
-                reason = "Authenticated session is unavailable; no detail request was sent."
-                outcome = "not_attempted"
-            elif baseline_status not in {"complete", "partial"}:
                 reason = (
+                    "The authenticated collection request was denied; the login session may exist, "
+                    "but its response cannot provide a BOLA baseline."
+                    if baseline_status == "denied"
+                    else "Authenticated session is unavailable; no detail request was sent."
+                )
+                outcome = "not_attempted"
+            elif baseline_status not in {"complete", "partial", "empty"}:
+                reason = (
+                    "The authenticated collection request was denied; its response cannot provide "
+                    "a BOLA baseline."
+                    if baseline_status == "denied"
+                    else "The authenticated collection request did not return a response; no detail request was sent."
+                    if baseline_status == "no_response"
+                    else
                     "Authenticated collection baseline is unavailable; comparison would "
                     "not be reliable."
+                )
+                outcome = "not_attempted"
+            elif baseline_status == "empty":
+                reason = (
+                    "The authenticated collection was empty; no active detail request "
+                    "was selected because no collection identifiers were available."
                 )
                 outcome = "not_attempted"
             elif cancelled:
@@ -1160,8 +1269,16 @@ class AuthenticationTest:
 
             record = {
                 "test_type": "active_bola_detail",
+                "candidate_id": candidate["candidate_id"],
+                "request_id": None,
                 "method": candidate["method"],
                 "path": candidate["path"],
+                "origin": candidate["origin"],
+                "collection_endpoint": candidate["collection_endpoint"],
+                "collection_request_identity": candidate[
+                    "collection_request_identity"
+                ],
+                "request_identity": candidate["request_identity"],
                 "route_template": candidate["route_template"],
                 "selected": selected,
                 "sent": False,
@@ -1185,138 +1302,161 @@ class AuthenticationTest:
                 "baseline_limitation": baseline_reason,
             }
             if selected:
-                budget_state["used"] += 1
-                record["sent"] = True
                 try:
                     url = self._scope_url(target, candidate["path"])
-                    response = self._run_http_request(
-                        "GET",
-                        url,
-                        headers=authenticated_headers,
-                    )
-                except httpx.TimeoutException:
+                except (LoginConfigurationError, ValueError) as exc:
                     record.update(
                         {
-                            "outcome": "request_timeout",
-                            "reason": "Authenticated detail request timed out.",
+                            "outcome": "request_blocked",
+                            "reason": str(exc),
                             "execution_status": "error",
-                            "finding_status": "inconclusive",
-                            "coverage_status": "not_tested",
-                        }
-                    )
-                except httpx.RequestError:
-                    record.update(
-                        {
-                            "outcome": "request_error",
-                            "reason": "Authenticated detail request failed to reach the local target.",
-                            "execution_status": "error",
-                            "finding_status": "inconclusive",
                             "coverage_status": "not_tested",
                         }
                     )
                 else:
-                    detail_evidence = self._response_evidence(response)
-                    status_code = detail_evidence["status_code"]
-                    content_type = detail_evidence["content_type"]
-                    response_owner_fields = [
-                        {
-                            "field": item["field"],
-                            "fingerprint": item["fingerprint"],
-                        }
-                        for item in detail_evidence.get(
-                            "owner_identity_fingerprints", []
+                    budget_state["used"] += 1
+                    record["sent"] = True
+                    record["request_id"] = secrets.token_hex(16)
+                    try:
+                        response = self._run_http_request(
+                            "GET",
+                            url,
+                            headers=authenticated_headers,
                         )
-                        if isinstance(item, dict)
-                        and isinstance(item.get("field"), str)
-                        and isinstance(item.get("fingerprint"), str)
-                    ]
-                    response_owner_fingerprints = {
-                        item["fingerprint"] for item in response_owner_fields
-                    }
-                    owner_relation = "identity_unavailable"
-                    if baseline_owner_established and response_owner_fingerprints:
-                        if response_owner_fingerprints == baseline_owner_fingerprints:
-                            owner_relation = "matches_authenticated_baseline"
-                        elif response_owner_fingerprints.isdisjoint(
-                            baseline_owner_fingerprints
-                        ):
-                            owner_relation = "differs_from_authenticated_baseline"
-                    object_returned = bool(
-                        200 <= status_code < 300
-                        and detail_evidence["response_is_json"]
-                        and detail_evidence["resource_records_observed"]
-                        and not detail_evidence["authentication_denied"]
-                    )
-                    owner_mismatch_outside_baseline = bool(
-                        object_returned
-                        and candidate["identifier_out_of_baseline"]
-                        and owner_relation
-                        == "differs_from_authenticated_baseline"
-                    )
-                    assessment = (
-                        "potential"
-                        if owner_mismatch_outside_baseline
-                        else "not_detected"
-                        if object_returned
-                        and owner_relation == "matches_authenticated_baseline"
-                        else "potential"
-                        if object_returned
-                        and candidate["identifier_out_of_baseline"]
-                        else "not_detected"
-                        if status_code in {401, 403, 404}
-                        else "inconclusive"
-                    )
-                    record.update(
-                        {
-                            "response_received": True,
-                            "http_status": status_code,
-                            "content_type": content_type,
-                            "outcome": (
-                                "object_response"
-                                if object_returned
-                                else "response_received"
-                            ),
-                            "assessment": assessment,
-                            "execution_status": "completed",
-                            "finding_status": (
-                                "confirmed"
-                                if assessment == "confirmed"
-                                else "potential"
-                                if assessment == "potential"
-                                else "not_detected"
-                                if assessment == "not_detected"
-                                else "inconclusive"
-                            ),
-                            "coverage_status": "tested",
-                            "owner_identity_evidence": {
-                                "comparison": owner_relation,
-                                "authenticated_baseline_established": (
-                                    baseline_owner_established
-                                ),
-                                "authenticated_baseline_fingerprints": sorted(
-                                    baseline_owner_fingerprints
-                                ),
-                                "response_fields": response_owner_fields,
-                            },
-                            "reason": (
-                                "An authenticated request for an identifier absent from the "
-                                "observed collection baseline returned a JSON resource object "
-                                "with an observed owner-like field that differs from the "
-                                "authenticated collection baseline. This is potential evidence "
-                                "only; the field comparison and baseline do not establish "
-                                "authorization policy or actual resource ownership."
-                                if owner_mismatch_outside_baseline
-                                else
-                                "An authenticated request for an identifier absent from the "
-                                "observed collection baseline returned a JSON resource object. "
-                                "This is potential evidence only; authorization policy and "
-                                "resource ownership were not established."
-                                if object_returned
-                                and candidate["identifier_out_of_baseline"]
-                                else "The response did not establish unauthorized object access."
-                            ),
+                    except httpx.TimeoutException:
+                        record.update(
+                            {
+                                "outcome": "request_timeout",
+                                "reason": "Authenticated detail request timed out.",
+                                "execution_status": "error",
+                                "finding_status": "inconclusive",
+                                "coverage_status": "not_tested",
+                            }
+                        )
+                    except httpx.RequestError:
+                        record.update(
+                            {
+                                "outcome": "request_error",
+                                "reason": "Authenticated detail request failed to reach the local target.",
+                                "execution_status": "error",
+                                "finding_status": "inconclusive",
+                                "coverage_status": "not_tested",
+                            }
+                        )
+                    else:
+                        detail_evidence = self._response_evidence(response)
+                        status_code = detail_evidence["status_code"]
+                        content_type = detail_evidence["content_type"]
+                        response_owner_fields = [
+                            {
+                                "field": item["field"],
+                                "fingerprint": item["fingerprint"],
+                            }
+                            for item in detail_evidence.get(
+                                "owner_identity_fingerprints", []
+                            )
+                            if isinstance(item, dict)
+                            and isinstance(item.get("field"), str)
+                            and isinstance(item.get("fingerprint"), str)
+                        ]
+                        response_owner_fingerprints = {
+                            item["fingerprint"] for item in response_owner_fields
                         }
-                    )
+                        owner_relation = "identity_unavailable"
+                        if baseline_owner_established and response_owner_fingerprints:
+                            if response_owner_fingerprints == baseline_owner_fingerprints:
+                                owner_relation = "matches_authenticated_baseline"
+                            elif response_owner_fingerprints.isdisjoint(
+                                baseline_owner_fingerprints
+                            ):
+                                owner_relation = "differs_from_authenticated_baseline"
+                        object_returned = bool(
+                            200 <= status_code < 300
+                            and detail_evidence["response_is_json"]
+                            and detail_evidence["resource_records_observed"]
+                            and not detail_evidence["authentication_denied"]
+                        )
+                        outside_incomplete_baseline = bool(
+                            candidate["identifier_out_of_baseline"]
+                            and baseline_status not in {"complete", "empty"}
+                        )
+                        owner_mismatch_outside_baseline = bool(
+                            object_returned
+                            and candidate["identifier_out_of_baseline"]
+                            and owner_relation
+                            == "differs_from_authenticated_baseline"
+                            and not outside_incomplete_baseline
+                        )
+                        assessment = (
+                            "inconclusive"
+                            if object_returned and outside_incomplete_baseline
+                            else "potential"
+                            if owner_mismatch_outside_baseline
+                            else "not_detected"
+                            if object_returned
+                            and owner_relation == "matches_authenticated_baseline"
+                            else "potential"
+                            if object_returned
+                            and candidate["identifier_out_of_baseline"]
+                            else "not_detected"
+                            if status_code in {401, 403, 404}
+                            else "inconclusive"
+                        )
+                        record.update(
+                            {
+                                "response_received": True,
+                                "http_status": status_code,
+                                "content_type": content_type,
+                                "outcome": (
+                                    "object_response"
+                                    if object_returned
+                                    else "response_received"
+                                ),
+                                "assessment": assessment,
+                                "execution_status": "completed",
+                                "finding_status": (
+                                    "confirmed"
+                                    if assessment == "confirmed"
+                                    else "potential"
+                                    if assessment == "potential"
+                                    else "not_detected"
+                                    if assessment == "not_detected"
+                                    else "inconclusive"
+                                ),
+                                "coverage_status": "tested",
+                                "owner_identity_evidence": {
+                                    "comparison": owner_relation,
+                                    "authenticated_baseline_established": (
+                                        baseline_owner_established
+                                    ),
+                                    "authenticated_baseline_fingerprints": sorted(
+                                        baseline_owner_fingerprints
+                                    ),
+                                    "response_fields": response_owner_fields,
+                                },
+                                "reason": (
+                                    "A JSON resource response was received, but the collection baseline is incomplete; "
+                                    "absence from the observed identifiers cannot establish out-of-baseline access."
+                                    if outside_incomplete_baseline
+                                    else
+                                    "An authenticated request for an identifier absent from the "
+                                    "observed collection baseline returned a JSON resource object "
+                                    "with an observed owner-like field that differs from the "
+                                    "authenticated collection baseline. This is potential evidence "
+                                    "only; the field comparison and baseline do not establish "
+                                    "authorization policy or actual resource ownership."
+                                    if owner_mismatch_outside_baseline
+                                    else
+                                    "An authenticated request for an identifier absent from the "
+                                    "observed collection baseline returned a JSON resource object. "
+                                    "This is potential evidence only; authorization policy and "
+                                    "resource ownership were not established."
+                                    if object_returned
+                                    and candidate["identifier_out_of_baseline"]
+                                    else "The response did not establish unauthorized object access."
+                                ),
+                            }
+                        )
             results.append(record)
         request_budget = {
             "configured": budget_state["configured"],
@@ -1418,10 +1558,13 @@ class AuthenticationTest:
                 "response_is_json",
                 "body_available",
                 "body_summary_partial",
+                "analysis_summary_partial",
+                "evidence_preview_partial",
                 "body_truncated",
                 "response_body_over_evidence_limit",
                 "evidence_limitations",
                 "evidence_traversal_limit",
+                "evidence_depth_limit",
                 "body_summary_limit_bytes",
                 "authorization_denial_detected",
                 "http_status_denial",
@@ -1826,6 +1969,11 @@ class AuthenticationTest:
                             token_info["auth_header"]: f"{scheme} {token}"
                         }
                     )
+                    origin = Signin.normalize_target(target)
+                    self._authenticated_headers[origin] = dict(
+                        authenticated_headers
+                    )
+                    request_id = secrets.token_hex(16)
                     try:
                         response = self._run_http_request(
                             method,
@@ -1836,6 +1984,7 @@ class AuthenticationTest:
                         authenticated_check = {
                             "status": "tested",
                             "request_attempted": True,
+                            "request_id": request_id,
                             "reason": (
                                 "Login returned a session cookie; the cookie was used for "
                                 "the protected-endpoint request."
@@ -1874,6 +2023,7 @@ class AuthenticationTest:
                         authenticated_check = {
                             "status": "error",
                             "request_attempted": True,
+                            "request_id": request_id,
                             "reason": "Authenticated endpoint request timed out.",
                             "login_status": token_info["http_status"],
                             "evidence": None,
@@ -1882,6 +2032,7 @@ class AuthenticationTest:
                         authenticated_check = {
                             "status": "error",
                             "request_attempted": True,
+                            "request_id": request_id,
                             "reason": (
                                 "Authenticated endpoint request failed to reach the "
                                 "configured target."
@@ -2066,10 +2217,13 @@ class AuthenticationTest:
                             "response_is_json",
                             "body_available",
                             "body_summary_partial",
+                            "analysis_summary_partial",
+                            "evidence_preview_partial",
                             "body_truncated",
                             "response_body_over_evidence_limit",
                             "evidence_limitations",
                             "evidence_traversal_limit",
+                            "evidence_depth_limit",
                             "body_summary_limit_bytes",
                             "authorization_denial_detected",
                             "http_status_denial",

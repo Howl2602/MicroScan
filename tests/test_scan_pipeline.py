@@ -1705,6 +1705,125 @@ class ScanPipelineTests(unittest.TestCase):
         self.assertIn("Login executor invoked", log_data)
         self.assertIn("token_detected=True", log_data)
 
+    def test_security_eligible_excludes_fallback_and_not_found_records(self):
+        from app.main import _jwt_inventory_candidates
+
+        discovery = []
+        for index in range(100):
+            discovery.append(
+                {
+                    "method": "GET",
+                    "url": f"{GATEWAY}/fallback/{index}",
+                    "resolved_url": f"{GATEWAY}/fallback/{index}",
+                    "status_code": 200,
+                    "content_type": "text/html",
+                    "verification_status": "not_found",
+                    "sources": ["kiterunner"],
+                }
+            )
+        for index in range(32):
+            discovery.append(
+                {
+                    "method": "GET",
+                    "url": f"{GATEWAY}/api/items/{index}",
+                    "resolved_url": f"{GATEWAY}/api/items/{index}",
+                    "status_code": 200,
+                    "content_type": "application/json",
+                    "verification_status": "verified",
+                    "sources": ["kiterunner"],
+                }
+            )
+        candidates, exclusions = _jwt_inventory_candidates(
+            discovery,
+            GATEWAY,
+            {GATEWAY},
+        )
+        self.assertEqual(len(candidates), 32)
+        self.assertEqual(len(exclusions), 100)
+
+    def test_kiterunner_missing_content_type_is_unverified_not_jwt_eligible(self):
+        from app.main import _correlate_discoveries, _jwt_inventory_candidates
+
+        inventory, _ = _correlate_discoveries(
+            [
+                {
+                    "method": "GET",
+                    "path": "/api/orders",
+                    "status_code": 200,
+                    "resolved_url": f"{GATEWAY}/api/orders",
+                }
+            ],
+            [],
+            GATEWAY,
+            GATEWAY,
+            security_target=GATEWAY,
+        )
+        candidates, exclusions = _jwt_inventory_candidates(
+            inventory,
+            GATEWAY,
+            {GATEWAY},
+        )
+
+        self.assertEqual(candidates, [])
+        self.assertEqual(len(exclusions), 1)
+        self.assertIn("content-type", exclusions[0]["reason"].lower())
+
+    def test_two_origins_preserve_distinct_endpoint_identity_and_methods(self):
+        from app.main import _correlate_discoveries
+        from module.pentest_report import build_pentest_report
+
+        inventory, _ = _correlate_discoveries(
+            [
+                {
+                    "method": "GET",
+                    "path": "/api/orders",
+                    "resolved_url": "http://localhost:3000/api/orders",
+                    "status_code": 200,
+                    "responses": [{"sc": 200, "content_type": "application/json"}],
+                },
+                {
+                    "method": "GET",
+                    "path": "/api/orders",
+                    "resolved_url": "http://localhost:8085/api/orders",
+                    "status_code": 200,
+                    "responses": [{"sc": 200, "content_type": "application/json"}],
+                },
+                {
+                    "method": "POST",
+                    "path": "/api/orders",
+                    "resolved_url": "http://localhost:3000/api/orders",
+                    "status_code": 200,
+                    "responses": [{"sc": 200, "content_type": "application/json"}],
+                },
+            ],
+            [],
+            "http://localhost:3000",
+            "http://localhost:3000",
+            security_target="http://localhost:3000",
+        )
+        analyzed = []
+        for record in inventory:
+            if record["url"].startswith("http://localhost:3000"):
+                analyzed.append(
+                    {
+                        "method": record["method"],
+                        "path": "/api/orders",
+                        "origin": "http://localhost:3000",
+                        "discovery_source": "discovery",
+                        "discovered": True,
+                    }
+                )
+
+        report = build_pentest_report(analyzed)
+        identities = {
+            (item["origin"], item["method"], item["path"])
+            for item in report["endpoint_module_assessments"]
+        }
+
+        self.assertIn(("http://localhost:3000", "GET", "/api/orders"), identities)
+        self.assertIn(("http://localhost:3000", "POST", "/api/orders"), identities)
+        self.assertNotIn(("http://localhost:8085", "GET", "/api/orders"), identities)
+
     def test_discovery_normalizes_not_found_without_dropping_observations_or_other_states(self):
         from app.main import _correlate_discoveries, _jwt_inventory_candidates
 
@@ -1905,7 +2024,13 @@ class ScanPipelineTests(unittest.TestCase):
 
     @patch.dict(os.environ, {}, clear=True)
     def test_file_discovery_failure_does_not_skip_kiterunner_or_security_testing(self):
-        discovered = [{"method": "GET", "path": "/api/items", "responses": [{"sc": 200}]}]
+        discovered = [
+            {
+                "method": "GET",
+                "path": "/api/items",
+                "responses": [{"sc": 200, "content_type": "application/json"}],
+            }
+        ]
         with patch("app.main.Discovery.discover", return_value=discovered), patch(
             "app.main.FileDiscovery.scan",
             new_callable=AsyncMock,

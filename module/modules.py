@@ -86,6 +86,57 @@ class Modules:
             return False
 
     @staticmethod
+    def _endpoint_origin(endpoint, target):
+        for field in ("origin", "resolved_url", "verification_url", "url"):
+            value = endpoint.get(field)
+            if isinstance(value, str):
+                try:
+                    parsed = urlsplit(value)
+                    if parsed.scheme and parsed.netloc:
+                        return Signin.normalize_target(
+                            f"{parsed.scheme}://{parsed.netloc}"
+                        ).rstrip("/")
+                except (LoginConfigurationError, ValueError):
+                    pass
+        try:
+            return Signin.normalize_target(target).rstrip("/")
+        except LoginConfigurationError:
+            return str(target).rstrip("/")
+
+    @classmethod
+    def _request_identity(cls, endpoint, target):
+        raw_path = endpoint.get("path") or endpoint.get("target") or "/"
+        try:
+            parsed = urlsplit(raw_path)
+        except ValueError:
+            parsed = urlsplit("/")
+        origin = cls._endpoint_origin(endpoint, target)
+        if parsed.scheme and parsed.netloc:
+            try:
+                origin = Signin.normalize_target(
+                    f"{parsed.scheme}://{parsed.netloc}"
+                ).rstrip("/")
+            except LoginConfigurationError:
+                origin = f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
+        return {
+            "origin": origin,
+            "method": str(endpoint.get("method") or "UNKNOWN").upper(),
+            "path": parsed.path or "/",
+            "query": parsed.query,
+        }
+
+    @staticmethod
+    def _request_identity_key(identity):
+        if not isinstance(identity, dict):
+            return None
+        return (
+            str(identity.get("origin") or "").lower(),
+            str(identity.get("method") or "UNKNOWN").upper(),
+            identity.get("path") or "/",
+            identity.get("query") or "",
+        )
+
+    @staticmethod
     def _discovered_path(endpoint, target):
         raw_path = endpoint.get("path") or endpoint.get("target")
         if not isinstance(raw_path, str) or not raw_path.strip():
@@ -361,7 +412,7 @@ class Modules:
             grouped_path += "/"
         return grouped_path
 
-    def _rate_limit_candidates(self, endpoints):
+    def _rate_limit_candidates(self, endpoints, target=None):
         unsuitable_segments = (
             self.endpoint_selector.UNSUITABLE_PATH_SEGMENTS
             | self.endpoint_selector.SENSITIVE_PATH_SEGMENTS
@@ -379,12 +430,13 @@ class Modules:
             if endpoint.get("discovery_source") != "discovery":
                 continue
             identity = (
+                endpoint.get("origin") or self._endpoint_origin(endpoint, target),
                 str(endpoint.get("method") or "").upper(),
                 endpoint.get("path"),
             )
-            if identity[0] != "GET" or endpoint.get("jwt_path_error"):
+            if identity[1] != "GET" or endpoint.get("jwt_path_error"):
                 continue
-            path = identity[1]
+            path = identity[2]
             if not isinstance(path, str):
                 continue
             segments = self.endpoint_selector._path_segments(path)
@@ -469,7 +521,9 @@ class Modules:
                 path_error = "Discovered endpoint path is an unresolved dynamic template."
                 if not isinstance(path, str):
                     path = "/"
-            identity = (method, path)
+            origin = self._endpoint_origin(endpoint, target)
+            endpoint["origin"] = origin
+            identity = (origin, method, path)
             if identity in seen:
                 continue
             seen.add(identity)
@@ -495,7 +549,11 @@ class Modules:
             else analyzed
         )
         endpoints_by_identity = {
-            (endpoint.get("method") or "", endpoint.get("path")): endpoint
+            (
+                endpoint.get("origin") or self._endpoint_origin(endpoint, target),
+                endpoint.get("method") or "",
+                endpoint.get("path"),
+            ): endpoint
             for endpoint in analyzed
         }
         active_bola_enabled = bool(
@@ -542,12 +600,14 @@ class Modules:
             if allowlist_entries:
                 selection_mode = "explicit_allowlist"
                 selection_budget["mode"] = selection_mode
+                target_origin = self._endpoint_origin({}, target)
                 allowlist_set = {
-                    (entry["method"], entry["path"])
+                    (target_origin, entry["method"], entry["path"])
                     for entry in allowlist_entries
                 }
                 for discovery_index, endpoint in enumerate(analyzed):
                     identity = (
+                        endpoint.get("origin") or target_origin,
                         str(endpoint.get("method") or "").upper(),
                         str(endpoint.get("path") or ""),
                     )
@@ -555,7 +615,7 @@ class Modules:
                         continue
                     if endpoint.get("jwt_path_error"):
                         continue
-                    if identity[0] not in _JWT_TEST_METHODS:
+                    if identity[1] not in _JWT_TEST_METHODS:
                         continue
                     reason = (
                         "Endpoint is explicitly listed in the JWT endpoint allowlist "
@@ -585,13 +645,21 @@ class Modules:
                 for discovery_index, endpoint in enumerate(analyzed):
                     if endpoint.get("discovery_source") != "discovery":
                         continue
-                    identity = (endpoint.get("method") or "", endpoint.get("path"))
+                    identity = (
+                        endpoint.get("origin") or self._endpoint_origin(endpoint, target),
+                        endpoint.get("method") or "",
+                        endpoint.get("path"),
+                    )
                     if endpoint.get("jwt_path_error"):
                         continue
                     reason = self._automatic_candidate_reason(endpoint)
                     if reason:
                         eligible_identities.add(identity)
-                        group = (identity[0], self._automatic_route_group(identity[1]))
+                        group = (
+                            identity[0],
+                            identity[1],
+                            self._automatic_route_group(identity[2]),
+                        )
                         candidates_by_group.setdefault(group, []).append(
                             (discovery_index, endpoint, identity, reason)
                         )
@@ -649,7 +717,7 @@ class Modules:
                             for _, _, identity, _ in candidates:
                                 if identity != representative_identity:
                                     automatic_skip_reasons[identity] = (
-                                        f"Grouped with representative GET {representative_identity[1]} "
+                                        f"Grouped with representative GET {representative_identity[2]} "
                                         "because it has the same route shape; this endpoint was not "
                                         "tested and its result is not inferred."
                                     )
@@ -661,7 +729,7 @@ class Modules:
                                 "higher-priority candidates were selected first."
                             )
 
-        rate_limit_candidates = self._rate_limit_candidates(analyzed)
+        rate_limit_candidates = self._rate_limit_candidates(analyzed, target)
         bola_candidates = []
         for discovery_index, endpoint in enumerate(analyzed):
             if (
@@ -692,10 +760,15 @@ class Modules:
         selected_bola_endpoints = set()
         for _, endpoint, _ in ordered_bola_candidates:
             identity = (
+                endpoint.get("origin") or self._endpoint_origin(endpoint, target),
                 str(endpoint.get("method") or "").upper(),
                 endpoint.get("path"),
             )
-            group = (identity[0], self._automatic_route_group(identity[1]))
+            group = (
+                identity[0],
+                identity[1],
+                self._automatic_route_group(identity[2]),
+            )
             if group in selected_bola_groups and scan_mode != "full":
                 continue
             if bola_limit is not None and len(selected_bola_groups) >= bola_limit:
@@ -744,7 +817,11 @@ class Modules:
             for index, endpoint in enumerate(analyzed, start=1):
                 if cancellation_event and cancellation_event.is_set():
                     break
-                identity = (endpoint.get("method") or "", endpoint.get("path"))
+                identity = (
+                    endpoint.get("origin") or self._endpoint_origin(endpoint, target),
+                    endpoint.get("method") or "",
+                    endpoint.get("path"),
+                )
                 endpoint["jwt_eligible"] = identity in eligible_identities
                 endpoint["jwt_selection_mode"] = selection_mode
                 endpoint["jwt_selection_budget"] = dict(selection_budget)
@@ -790,7 +867,7 @@ class Modules:
                         )
                     elif auto_mode_reason:
                         skip_reason = auto_mode_reason
-                    elif self.endpoint_selector.is_authentication_path(identity[1]):
+                    elif self.endpoint_selector.is_authentication_path(identity[2]):
                         skip_reason = (
                             "Authentication, login, and registration routes are excluded from "
                             "the JWT protected-resource matrix."
@@ -810,10 +887,10 @@ class Modules:
                     report_progress()
                     continue
 
-                if identity[0] not in _JWT_TEST_METHODS:
+                if identity[1] not in _JWT_TEST_METHODS:
                     endpoint["jwt_selected"] = False
                     endpoint["jwt_selection_reason"] = (
-                        f"{identity[0] or 'Unknown'} is not enabled for JWT testing; "
+                        f"{identity[1] or 'Unknown'} is not enabled for JWT testing; "
                         "supported methods are GET, POST, PUT, PATCH, DELETE, HEAD, and OPTIONS."
                     )
                     endpoint["test_results"].append(
@@ -831,8 +908,8 @@ class Modules:
                 )
                 candidate = {
                     "endpoint": endpoint,
-                    "path": endpoint["path"],
-                    "method": identity[0],
+                    "path": identity[2],
+                    "method": identity[1],
                     "reason": reason,
                 }
                 resource_route = BolaAnalyzer._resource_route(endpoint)
@@ -886,9 +963,13 @@ class Modules:
                     selected_rate_candidates = []
                     for candidate in ordered_candidates:
                         route_group = self._automatic_route_group(
-                            candidate[2][1]
+                            candidate[2][2]
                         )
-                        group = (candidate[2][0], route_group)
+                        group = (
+                            candidate[2][0],
+                            candidate[2][1],
+                            route_group,
+                        )
                         if group in selected_groups:
                             continue
                         selected_groups.add(group)
@@ -919,6 +1000,7 @@ class Modules:
                 rate_limit_request_budget = RateLimitTest.SCAN_REQUEST_BUDGET
             for endpoint in analyzed:
                 identity = (
+                    endpoint.get("origin") or self._endpoint_origin(endpoint, target),
                     str(endpoint.get("method") or "").upper(),
                     endpoint.get("path"),
                 )
@@ -995,6 +1077,7 @@ class Modules:
                     )
                 for _, endpoint, resource_route in ordered_bola_candidates:
                     identity = (
+                        endpoint.get("origin") or self._endpoint_origin(endpoint, target),
                         str(endpoint.get("method") or "").upper(),
                         endpoint.get("path"),
                     )
@@ -1346,18 +1429,32 @@ class Modules:
             else:
                 bola_data = {"baselines": [], "assessments": []}
             endpoints_by_identity = {
-                (endpoint.get("method"), endpoint.get("path")): endpoint
+                (
+                    endpoint.get("origin") or self._endpoint_origin(endpoint, target),
+                    str(endpoint.get("method") or "").upper(),
+                    endpoint.get("path"),
+                ): endpoint
                 for endpoint in analyzed
             }
             for baseline in bola_data["baselines"]:
+                target_origin = self._endpoint_origin({}, target)
                 endpoint = endpoints_by_identity.get(
-                    (baseline.get("method"), baseline.get("collection_endpoint"))
+                    (
+                        target_origin,
+                        str(baseline.get("method") or "").upper(),
+                        baseline.get("collection_endpoint"),
+                    )
                 )
                 if endpoint is not None:
                     endpoint["bola_baseline"] = baseline
             for assessment in bola_data["assessments"]:
+                target_origin = self._endpoint_origin({}, target)
                 endpoint = endpoints_by_identity.get(
-                    (assessment.get("method"), assessment.get("resource_endpoint"))
+                    (
+                        target_origin,
+                        str(assessment.get("method") or "").upper(),
+                        assessment.get("resource_endpoint"),
+                    )
                 )
                 if endpoint is not None:
                     endpoint["bola_assessment"] = assessment
@@ -1369,13 +1466,50 @@ class Modules:
         }
         bola_candidate_identities = {
             (
+                endpoint.get("origin") or self._endpoint_origin(endpoint, target),
                 str(endpoint.get("method") or "").upper(),
                 endpoint.get("path"),
             )
             for _, endpoint, _ in ordered_bola_candidates
         }
+        active_detail_requests_by_identity = {}
+        for collection_endpoint in analyzed:
+            active_records = list(
+                collection_endpoint.get("active_bola_tests", []) or []
+            )
+            active_records.extend(
+                item
+                for result in collection_endpoint.get("test_results", [])
+                if isinstance(result, dict)
+                for item in result.get("active_bola_tests", []) or []
+            )
+            seen_request_ids = set()
+            for item in active_records:
+                if not isinstance(item, dict) or not item.get("sent"):
+                    continue
+                request_id = item.get("request_id")
+                if request_id and request_id in seen_request_ids:
+                    continue
+                if request_id:
+                    seen_request_ids.add(request_id)
+                request_identity = item.get("request_identity")
+                if not isinstance(request_identity, dict):
+                    request_identity = {
+                        "origin": item.get("origin")
+                        or collection_endpoint.get("origin")
+                        or self._endpoint_origin(collection_endpoint, target),
+                        "method": item.get("method") or "GET",
+                        "path": item.get("path") or "/",
+                        "query": "",
+                    }
+                request_key = self._request_identity_key(request_identity)
+                if request_key is not None:
+                    active_detail_requests_by_identity.setdefault(
+                        request_key, []
+                    ).append(item)
         for endpoint in analyzed:
             identity = (
+                endpoint.get("origin") or self._endpoint_origin(endpoint, target),
                 str(endpoint.get("method") or "").upper(),
                 endpoint.get("path"),
             )
@@ -1429,6 +1563,8 @@ class Modules:
                     "JWT / Authentication request(s) were sent.",
                     jwt_request_count,
                     enabled=True,
+                    eligible=True,
+                    selected=True,
                     execution_status=(
                         "error"
                         if any(
@@ -1445,6 +1581,8 @@ class Modules:
                     "Endpoint is outside the explicitly configured JWT allowlist.",
                     enabled=True,
                     applicable=False,
+                    eligible=False,
+                    selected=False,
                 )
             elif identity in eligible_identities:
                 jwt_state = module_state(
@@ -1453,6 +1591,8 @@ class Modules:
                     or (jwt_result or {}).get("reason")
                     or "JWT test request was not sent.",
                     enabled=True,
+                    eligible=True,
+                    selected=identity in selected_reasons,
                 )
             else:
                 jwt_state = module_state(
@@ -1460,6 +1600,8 @@ class Modules:
                     endpoint.get("jwt_selection_reason")
                     or "Endpoint did not meet JWT protected-resource criteria.",
                     enabled=True,
+                    eligible=False,
+                    selected=False,
                 )
 
             rate_result = next(
@@ -1492,6 +1634,8 @@ class Modules:
                     or "Rate Limit request(s) were sent.",
                     rate_request_count,
                     enabled=True,
+                    eligible=True,
+                    selected=True,
                     execution_status=rate_case.get("execution_status")
                     or "completed",
                 )
@@ -1502,6 +1646,8 @@ class Modules:
                     or (rate_result or {}).get("reason")
                     or "Rate Limit request was not sent.",
                     enabled=True,
+                    eligible=identity in selected_rate_identities,
+                    selected=identity in selected_rate_identities,
                 )
             else:
                 rate_state = module_state(
@@ -1512,21 +1658,42 @@ class Modules:
                 )
 
             active_tests = list(endpoint.get("active_bola_tests", []) or [])
-            active_tests.extend(
-                item
-                for result in endpoint.get("test_results", [])
-                for item in result.get("active_bola_tests", []) or []
+            top_level_request_ids = {
+                item.get("request_id")
+                for item in active_tests
+                if isinstance(item, dict) and item.get("request_id")
+            }
+            for result in endpoint.get("test_results", []):
+                for item in result.get("active_bola_tests", []) or []:
+                    if not isinstance(item, dict):
+                        continue
+                    if (
+                        item.get("request_id")
+                        and item.get("request_id") in top_level_request_ids
+                    ):
+                        continue
+                    active_tests.append(item)
+            endpoint_request_identity = self._request_identity(endpoint, target)
+            endpoint_request_key = self._request_identity_key(
+                endpoint_request_identity
             )
-            active_request_count = sum(
-                1 for item in active_tests if item.get("sent")
+            detail_requests = active_detail_requests_by_identity.get(
+                endpoint_request_key, []
             )
-            baseline_request_count = int(
-                bool(
-                    (endpoint.get("authenticated_session_check") or {}).get(
-                        "request_attempted"
-                    )
-                )
-            )
+            baseline_request = None
+            if (
+                identity in bola_candidate_identities
+                and identity[1] == "GET"
+                and BolaAnalyzer._authenticated_request_attempted(endpoint)
+            ):
+                baseline_request = {
+                    "request_id": BolaAnalyzer._authenticated_request_id(endpoint),
+                    "request_identity": endpoint_request_identity,
+                    "request_type": "baseline",
+                    "sent": True,
+                }
+            baseline_request_count = int(baseline_request is not None)
+            active_request_count = len(detail_requests)
             bola_request_count = active_request_count + baseline_request_count
             active_not_applicable = next(
                 (
@@ -1559,8 +1726,47 @@ class Modules:
                     "BOLA module was not enabled.",
                     enabled=False,
                 )
+            elif bola_request_count:
+                attributed_requests = (
+                    ([baseline_request] if baseline_request else [])
+                    + [
+                        {
+                            "request_id": item.get("request_id"),
+                            "request_identity": item.get("request_identity"),
+                            "request_type": "detail",
+                            "sent": True,
+                        }
+                        for item in detail_requests
+                    ]
+                )
+                bola_state = module_state(
+                    "tested",
+                    "BOLA baseline/detail request(s) were sent to this exact endpoint identity.",
+                    bola_request_count,
+                    enabled=True,
+                    eligible=True,
+                    selected=True,
+                    requests=attributed_requests,
+                    active_status="tested" if active_request_count else "not_tested",
+                    execution_status=(
+                        "error"
+                        if any(
+                            item.get("execution_status") == "error"
+                            for item in detail_requests
+                        )
+                        or (
+                            endpoint.get("authenticated_session_check") or {}
+                        ).get("status")
+                        == "error"
+                        else "completed"
+                    ),
+                    candidate_cap_reached=bola_candidate_cap_reached,
+                    candidate_cap_unenumerated_minimum=(
+                        1 if bola_candidate_cap_reached else 0
+                    ),
+                )
             elif identity not in bola_candidate_identities:
-                method = identity[0]
+                method = identity[1]
                 if method != "GET":
                     reason = "BOLA analysis applies to discovered GET endpoints only."
                 elif endpoint.get("jwt_path_error"):
@@ -1573,6 +1779,8 @@ class Modules:
                     "not_applicable",
                     reason,
                     enabled=True,
+                    eligible=False,
+                    selected=False,
                 )
             elif not endpoint.get("bola_selected"):
                 bola_state = module_state(
@@ -1580,41 +1788,8 @@ class Modules:
                     endpoint.get("bola_selection_reason")
                     or "BOLA endpoint was not selected for this scan mode.",
                     enabled=True,
-                )
-            elif bola_request_count:
-                bola_state = module_state(
-                    "tested",
-                    "BOLA baseline/detail request(s) were sent.",
-                    bola_request_count,
-                    enabled=True,
-                    active_status=(
-                        "not_applicable"
-                        if active_not_applicable
-                        else "tested"
-                        if active_request_count
-                        else "not_tested"
-                    ),
-                    active_reason=(
-                        active_not_applicable.get("reason")
-                        if active_not_applicable
-                        else None
-                    ),
-                    execution_status=(
-                        "error"
-                        if any(
-                            item.get("execution_status") == "error"
-                            for item in active_tests
-                        )
-                        or (endpoint.get("authenticated_session_check") or {}).get(
-                            "status"
-                        )
-                        == "error"
-                        else "completed"
-                    ),
-                    candidate_cap_reached=bola_candidate_cap_reached,
-                    candidate_cap_unenumerated_minimum=(
-                        1 if bola_candidate_cap_reached else 0
-                    ),
+                    eligible=False,
+                    selected=False,
                 )
             else:
                 bola_state = module_state(
@@ -1625,6 +1800,8 @@ class Modules:
                         else "BOLA analysis used collected evidence only; no BOLA request was sent."
                     ),
                     enabled=True,
+                    eligible=identity in selected_bola_endpoints,
+                    selected=identity in selected_bola_endpoints,
                     active_status=(
                         "not_applicable"
                         if active_not_applicable

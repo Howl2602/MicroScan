@@ -284,7 +284,7 @@ class BolaAnalyzer:
             value = item.get("value")
             if not isinstance(field, str) or not isinstance(value, (str, int)):
                 continue
-            normalized_field = field.lower().replace("_", "")
+            normalized_field = re.sub(r"[^a-z0-9]", "", field.lower())
             if normalized_field in cls.GENERIC_ID_FIELDS:
                 evidence_path = item.get("path")
                 parent_match = (
@@ -318,13 +318,85 @@ class BolaAnalyzer:
             )
         return identifiers
 
+    @staticmethod
+    def _request_identity(endpoint):
+        raw_path = endpoint.get("path") or endpoint.get("target") or "/"
+        try:
+            parsed_path = urlsplit(raw_path)
+        except (TypeError, ValueError):
+            parsed_path = urlsplit("/")
+        origin = endpoint.get("origin")
+        if not isinstance(origin, str) or not origin:
+            for field in ("resolved_url", "verification_url", "url"):
+                value = endpoint.get(field)
+                if not isinstance(value, str):
+                    continue
+                try:
+                    parsed_origin = urlsplit(value)
+                except ValueError:
+                    continue
+                if parsed_origin.scheme and parsed_origin.netloc:
+                    origin = f"{parsed_origin.scheme.lower()}://{parsed_origin.netloc.lower()}"
+                    break
+        if parsed_path.scheme and parsed_path.netloc:
+            origin = f"{parsed_path.scheme.lower()}://{parsed_path.netloc.lower()}"
+        return {
+            "origin": origin,
+            "method": str(endpoint.get("method") or "UNKNOWN").upper(),
+            "path": parsed_path.path or "/",
+            "query": parsed_path.query,
+        }
+
+    @staticmethod
+    def _authenticated_request_attempted(endpoint):
+        check = endpoint.get("authenticated_session_check")
+        if isinstance(check, dict):
+            return bool(check.get("request_attempted"))
+        for result in endpoint.get("test_results", []) or []:
+            if not isinstance(result, dict) or result.get("test_module") != "jwt_authentication":
+                continue
+            check = result.get("authenticated_check")
+            if isinstance(check, dict):
+                return bool(check.get("request_attempted"))
+            for case in result.get("test_cases", []) or []:
+                if (
+                    isinstance(case, dict)
+                    and case.get("test_case") == "valid_token"
+                ):
+                    return bool(case.get("request_attempted"))
+        return False
+
+    @staticmethod
+    def _authenticated_request_id(endpoint):
+        check = endpoint.get("authenticated_session_check")
+        if isinstance(check, dict) and check.get("request_id"):
+            return check["request_id"]
+        for result in endpoint.get("test_results", []) or []:
+            if not isinstance(result, dict) or result.get("test_module") != "jwt_authentication":
+                continue
+            check = result.get("authenticated_check")
+            if isinstance(check, dict) and check.get("request_id"):
+                return check["request_id"]
+            for case in result.get("test_cases", []) or []:
+                if (
+                    isinstance(case, dict)
+                    and case.get("test_case") == "valid_token"
+                    and case.get("request_id")
+                ):
+                    return case["request_id"]
+        return None
+
     @classmethod
     def _baseline_status(cls, evidence):
+        if not isinstance(evidence, dict):
+            return "unavailable", "No authenticated response evidence was captured."
         pagination = evidence.get("pagination")
         pagination = pagination if isinstance(pagination, dict) else {}
         status_code = evidence.get("status_code")
         if isinstance(status_code, str) and status_code.isdigit():
             status_code = int(status_code)
+        if status_code in {401, 403} or evidence.get("authorization_denial_detected"):
+            return "denied", f"The authenticated collection request was denied with HTTP {status_code or 'unknown'}."
         if not isinstance(status_code, int) or not 200 <= status_code < 300:
             return "unavailable", "The captured response did not have a successful HTTP status."
         limitations = evidence.get("evidence_limitations")
@@ -337,13 +409,19 @@ class BolaAnalyzer:
                 "partial",
                 "Response content exceeded the evidence parsing limit; JSON was not fully analyzed and wire-level truncation is unknown.",
             )
+        if "json_parser_depth_limit" in limitations:
+            return (
+                "partial",
+                "JSON nesting exceeded the parser safety limit; resource data was not fully analyzed.",
+            )
         if not evidence.get("response_is_json") or not evidence.get("body_available"):
             return "unavailable", "No complete JSON response body was captured."
-        if evidence.get("error_payload_observed"):
+        if evidence.get("error_payload_observed") or evidence.get("authentication_denied"):
             return "unavailable", "The captured response resembles a generic error payload."
-        if not evidence.get("resource_records_observed"):
-            return "unavailable", "No resource-shaped objects were present in the captured response."
-        if evidence.get("body_summary_partial") or evidence.get("body_truncated"):
+        analysis_summary_partial = evidence.get("analysis_summary_partial")
+        if analysis_summary_partial is None:
+            analysis_summary_partial = evidence.get("body_summary_partial")
+        if analysis_summary_partial or evidence.get("body_truncated"):
             reason_map = {
                 "array_item_traversal_limit": (
                     f"Resource arrays were intentionally limited to the first "
@@ -358,6 +436,10 @@ class BolaAnalyzer:
                     f"{evidence.get('evidence_traversal_limit', AuthenticationTest.MAX_EVIDENCE_RECORDS)} records."
                 ),
                 "resource_identifier_limit": "Resource identifier capture reached its configured bound.",
+                "json_depth_limit": (
+                    f"JSON evidence traversal reached the "
+                    f"{AuthenticationTest.MAX_EVIDENCE_DEPTH}-level depth limit."
+                ),
             }
             details = [
                 reason_map[reason]
@@ -370,8 +452,6 @@ class BolaAnalyzer:
                 if details
                 else "Evidence traversal or summary was limited; the captured body is not known to be wire-truncated.",
             )
-        if not evidence.get("resource_identifiers"):
-            return "partial", "Resource objects were observed, but no recognized identifiers were captured."
         if pagination.get("detected"):
             current_page = pagination.get("current_page")
             total_pages = pagination.get("total_pages")
@@ -385,7 +465,21 @@ class BolaAnalyzer:
                 return "partial", "Pagination indicates additional collection data was not captured."
             if not explicitly_complete:
                 return "partial", "Pagination metadata was observed but completeness is not established."
+        if not evidence.get("resource_records_observed"):
+            if evidence.get("empty_collection_observed"):
+                return "empty", "A successful empty collection response was captured."
+            return "unrecognized", "A successful JSON response was captured, but no collection or resource structure was recognized."
+        if not evidence.get("resource_identifiers"):
+            return "unrecognized", "Resource-shaped objects were observed, but no recognized resource identifiers were captured."
         return "complete", "Captured collection response was parseable and had no unresolved pagination marker."
+
+    @staticmethod
+    def _baseline_completeness(status):
+        if status in {"complete", "empty"}:
+            return "complete"
+        if status == "partial":
+            return "partial"
+        return "unknown"
 
     @staticmethod
     def _request_reference(endpoint):
@@ -444,6 +538,11 @@ class BolaAnalyzer:
                 if isinstance(evidence, dict)
                 else ("unavailable", "No authenticated response evidence was captured by existing tests.")
             )
+            if evidence is None and self._authenticated_request_attempted(endpoint):
+                status, status_reason = (
+                    "no_response",
+                    "An authenticated collection request was attempted, but no response was captured.",
+                )
             identifiers = (
                 self._typed_identifiers(evidence, route["resource_type"])
                 if isinstance(evidence, dict)
@@ -457,6 +556,9 @@ class BolaAnalyzer:
             baseline = {
                 "method": endpoint.get("method"),
                 "collection_endpoint": route["path"],
+                "request_identity": self._request_identity(endpoint),
+                "request_attempted": self._authenticated_request_attempted(endpoint),
+                "request_id": self._authenticated_request_id(endpoint),
                 "request_reference": self._request_reference(endpoint),
                 "http_status": evidence.get("status_code") if evidence else None,
                 "content_type": evidence.get("content_type") if evidence else None,
@@ -471,6 +573,7 @@ class BolaAnalyzer:
                 ),
                 "pagination": evidence.get("pagination", {}) if evidence else {},
                 "baseline_status": status,
+                "baseline_completeness": self._baseline_completeness(status),
                 "evidence_summary": status_reason,
                 "limitations": [
                     "This reflects only response evidence captured by existing scan checks.",
@@ -498,7 +601,8 @@ class BolaAnalyzer:
                 (
                     item
                     for item in referenced_baselines
-                    if item.get("baseline_status") in {"complete", "partial"}
+                    if item.get("baseline_status")
+                    in {"complete", "partial", "empty"}
                 ),
                 None,
             )
@@ -514,6 +618,7 @@ class BolaAnalyzer:
             "method": method,
             "resource_endpoint": path,
             "request_reference": self._request_reference(endpoint),
+            "request_identity": self._request_identity(endpoint),
             "resource_type": route["resource_type"],
             "requested_resource_id": route["requested_id"],
             "returned_resource_id": None,
@@ -647,9 +752,18 @@ class BolaAnalyzer:
             base["assessment"] = "inconclusive"
             base["evidence_summary"] = "A resource identifier was captured, but no related collection baseline is available."
             return base
-        if baseline["baseline_status"] != "complete":
+        baseline_completeness = baseline.get("baseline_completeness")
+        if baseline_completeness is None:
+            baseline_completeness = self._baseline_completeness(
+                baseline["baseline_status"]
+            )
+        if baseline_completeness != "complete":
             base["assessment"] = "inconclusive"
-            base["evidence_summary"] = "The related collection baseline is partial; absence cannot be interpreted."
+            base["evidence_summary"] = (
+                "The related collection baseline is partial; absence cannot be interpreted."
+                if baseline_completeness == "partial"
+                else "The related collection baseline completeness is unknown; absence cannot be interpreted."
+            )
             return base
 
         baseline_values = {
