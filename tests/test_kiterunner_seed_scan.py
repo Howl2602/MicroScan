@@ -1,14 +1,26 @@
 import asyncio
 import json
+import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from discovery.kiterunner import KiteRunner
+from discovery.kiterunner import KITERUNNER_DEBUG_OUTPUT_PATH, KiteRunner
 
 
 class KiterunnerSeedScanTests(unittest.TestCase):
+    def setUp(self):
+        self.debug_temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.debug_temp_dir.cleanup)
+        self.debug_file = Path(self.debug_temp_dir.name) / "kiterunner-output.txt"
+        debug_path_patch = patch(
+            "discovery.kiterunner.KITERUNNER_DEBUG_OUTPUT_PATH", self.debug_file
+        )
+        debug_path_patch.start()
+        self.addCleanup(debug_path_patch.stop)
+
     @patch("discovery.kiterunner.subprocess.run")
     def test_seed_paths_compile_to_kitebuilder_and_run_as_get_api_scan(self, run):
         commands = []
@@ -60,6 +72,7 @@ class KiterunnerSeedScanTests(unittest.TestCase):
         self.assertEqual(outcome["exit_code"], 0)
         self.assertEqual(outcome["result_count"], 1)
         self.assertEqual(run.call_args_list[1].kwargs["timeout"], 12)
+        self.assertEqual(run.call_args_list[1].kwargs["input"], "n\n")
 
     @patch("discovery.kiterunner.subprocess.run")
     def test_empty_static_seed_set_does_not_run_kiterunner(self, run):
@@ -76,6 +89,10 @@ class KiterunnerSeedScanTests(unittest.TestCase):
         self.assertEqual(
             KiteRunner()._normalize_target("https://localhost:9000"),
             "https://localhost:9000",
+        )
+        self.assertEqual(
+            KITERUNNER_DEBUG_OUTPUT_PATH,
+            Path(__file__).parents[1] / "discovery" / "kiterunner-output.txt",
         )
 
     def test_json_parser_ignores_scan_options_metadata_record(self):
@@ -105,7 +122,12 @@ class KiterunnerSeedScanTests(unittest.TestCase):
             target_file_contents.append(
                 Path(command[2]).read_text(encoding="utf-8")
             )
-            return subprocess.CompletedProcess(command, 0, "", "")
+            return subprocess.CompletedProcess(
+                command,
+                0,
+                json.dumps({"method": "GET", "path": "/api/orders"}),
+                "scan complete",
+            )
 
         run.side_effect = run_command
 
@@ -127,6 +149,12 @@ class KiterunnerSeedScanTests(unittest.TestCase):
             run.call_args.kwargs["timeout"],
             KiteRunner.DEFAULT_SCAN_TIMEOUT_SECONDS,
         )
+        self.assertEqual(run.call_args.kwargs["input"], "n\n")
+        self.assertTrue(self.debug_file.is_file())
+        debug_output = self.debug_file.read_text(encoding="utf-8")
+        self.assertIn("https://localhost:9000", debug_output)
+        self.assertIn('{"method": "GET", "path": "/api/orders"}', debug_output)
+        self.assertIn("scan complete", debug_output)
 
     @patch("discovery.kiterunner.subprocess.run")
     def test_selected_wordlist_is_bounded_compiled_and_scanned(self, run):
@@ -182,9 +210,10 @@ class KiterunnerSeedScanTests(unittest.TestCase):
         self.assertEqual(outcome["wordlist_entries"], 3)
         self.assertEqual(outcome["result_count"], 1)
         self.assertEqual(run.call_args_list[1].kwargs["timeout"], 20)
+        self.assertEqual(run.call_args_list[1].kwargs["input"], "n\n")
 
     @patch("discovery.kiterunner.subprocess.run")
-    def test_target_file_is_removed_when_kiterunner_times_out(self, run):
+    def test_timeout_writes_partial_output_to_discovery_debug_file(self, run):
         target_files = []
 
         def run_command(command, **kwargs):
@@ -193,15 +222,35 @@ class KiterunnerSeedScanTests(unittest.TestCase):
                 target_files[-1].read_text(encoding="utf-8"),
                 "https://localhost:9000\n",
             )
-            raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+            raise subprocess.TimeoutExpired(
+                command,
+                kwargs["timeout"],
+                output=b'{"path":"/partial"}\n',
+                stderr=b"scan still running",
+            )
 
         run.side_effect = run_command
 
-        with self.assertRaisesRegex(TimeoutError, "timed out while scanning"):
-            KiteRunner().kiterunner_scan("https://localhost:9000", 10)
+        try:
+            with self.assertRaisesRegex(
+                TimeoutError,
+                "timed out while scanning.*debug output saved to",
+            ) as raised:
+                KiteRunner().kiterunner_scan("https://localhost:9000", 10)
 
-        self.assertEqual(len(target_files), 1)
-        self.assertFalse(target_files[0].exists())
+            self.assertEqual(len(target_files), 1)
+            target_file = target_files[0]
+            debug_file = self.debug_file
+            self.assertTrue(target_file.exists())
+            self.assertTrue(debug_file.is_file())
+            self.assertIn(str(debug_file), str(raised.exception))
+            debug_output = debug_file.read_text(encoding="utf-8")
+            self.assertIn("https://localhost:9000", debug_output)
+            self.assertIn('{"path":"/partial"}', debug_output)
+            self.assertIn("scan still running", debug_output)
+        finally:
+            if target_files:
+                shutil.rmtree(target_files[0].parent)
 
     @patch("discovery.kiterunner.subprocess.run")
     def test_target_file_is_removed_when_scan_is_cancelled(self, run):
@@ -234,24 +283,108 @@ class KiterunnerSeedScanTests(unittest.TestCase):
         run.assert_not_called()
 
     @patch("discovery.kiterunner.subprocess.run")
-    def test_seeded_scan_failure_reports_command_exit_and_diagnostics(self, run):
+    def test_custom_wordlist_timeout_preserves_debug_output_beside_target(self, run):
+        target_files = []
+
         def run_command(command, **kwargs):
             if command[1:3] == ["kb", "convert"]:
                 Path(command[4]).write_bytes(b"compiled")
                 return subprocess.CompletedProcess(command, 0, "", "")
-            return subprocess.CompletedProcess(
-                command, 2, "", "gateway connection failed"
+            target_files.append(Path(command[2]))
+            raise subprocess.TimeoutExpired(
+                command,
+                kwargs["timeout"],
+                output="partial custom scan",
+                stderr="custom scan timeout",
             )
 
         run.side_effect = run_command
 
-        with self.assertRaisesRegex(
-            RuntimeError,
-            r"exit_code=2.*gateway connection failed",
-        ):
-            KiteRunner().kiterunner_seed_scan(
-                "http://localhost:8085", ["/api/orders"]
+        try:
+            with self.assertRaisesRegex(TimeoutError, "debug output saved to"):
+                KiteRunner().kiterunner_scan(
+                    "https://localhost:9000",
+                    1,
+                    wordlist="/api/orders\n",
+                )
+
+            target_file = target_files[0]
+            self.assertTrue(target_file.is_file())
+            self.assertIn(
+                "partial custom scan",
+                self.debug_file.read_text(encoding="utf-8"),
             )
+        finally:
+            if target_files:
+                shutil.rmtree(target_files[0].parent)
+
+    @patch("discovery.kiterunner.subprocess.run")
+    def test_seeded_scan_failure_reports_command_exit_and_diagnostics(self, run):
+        target_files = []
+
+        def run_command(command, **kwargs):
+            if command[1:3] == ["kb", "convert"]:
+                Path(command[4]).write_bytes(b"compiled")
+                return subprocess.CompletedProcess(command, 0, "", "")
+            target_files.append(Path(command[2]))
+            return subprocess.CompletedProcess(
+                command, 2, '{"path":"/partial"}', "gateway connection failed"
+            )
+
+        run.side_effect = run_command
+
+        try:
+            with self.assertRaisesRegex(
+                RuntimeError,
+                r"exit_code=2.*gateway connection failed.*debug output saved to",
+            ):
+                KiteRunner().kiterunner_seed_scan(
+                    "http://localhost:8085", ["/api/orders"]
+                )
+
+            target_file = target_files[0]
+            self.assertTrue(target_file.is_file())
+            debug_output = self.debug_file.read_text(encoding="utf-8")
+            self.assertIn('{"path":"/partial"}', debug_output)
+            self.assertIn("gateway connection failed", debug_output)
+        finally:
+            if target_files:
+                shutil.rmtree(target_files[0].parent)
+
+    @patch("discovery.kiterunner.subprocess.run")
+    def test_seeded_scan_timeout_preserves_partial_output(self, run):
+        target_files = []
+
+        def run_command(command, **kwargs):
+            if command[1:3] == ["kb", "convert"]:
+                Path(command[4]).write_bytes(b"compiled")
+                return subprocess.CompletedProcess(command, 0, "", "")
+            target_files.append(Path(command[2]))
+            raise subprocess.TimeoutExpired(
+                command,
+                kwargs["timeout"],
+                output=b"partial seeded scan",
+                stderr=b"seed scan timeout",
+            )
+
+        run.side_effect = run_command
+
+        try:
+            with self.assertRaisesRegex(
+                TimeoutError, "seeded API scan timed out.*debug output saved to"
+            ):
+                KiteRunner().kiterunner_seed_scan(
+                    "http://localhost:8085", ["/api/orders"]
+                )
+
+            target_file = target_files[0]
+            self.assertTrue(target_file.is_file())
+            debug_output = self.debug_file.read_text(encoding="utf-8")
+            self.assertIn("partial seeded scan", debug_output)
+            self.assertIn("seed scan timeout", debug_output)
+        finally:
+            if target_files:
+                shutil.rmtree(target_files[0].parent)
 
 
 if __name__ == "__main__":
