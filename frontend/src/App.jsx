@@ -3128,7 +3128,11 @@ function App() {
                 </Typography>
                 {fileDiscoverySummary.requests_made !== undefined && (
                   <Typography color="text.secondary" variant="body2" sx={{ mb: 2 }}>
-                    Đã phân tích {fileDiscoverySummary.scripts_analyzed} tệp JavaScript · đã gửi {fileDiscoverySummary.requests_made} yêu cầu
+                    Đã phân tích {fileDiscoverySummary.scripts_analyzed} tệp JavaScript
+                    {' · OpenAPI/Swagger: '}
+                    {fileDiscoverySummary.openapi_documents_parsed ?? 0} tài liệu,{' '}
+                    {fileDiscoverySummary.openapi_endpoint_count ?? 0} Endpoint
+                    {' · đã gửi '}{fileDiscoverySummary.requests_made} yêu cầu
                     {fileDiscoverySummary.wordlist_name ? ` · Danh sách: ${fileDiscoverySummary.wordlist_name}` : ''}
                     {fileDiscoverySummary.wordlist_truncated ? ` · chỉ dùng ${fileDiscoverySummary.wordlist_paths} đường dẫn đầu` : ''}
                     {fileDiscoverySummary.execution_time_limited ? ' · hết thời gian chạy; phần còn lại chưa đủ dữ liệu' : ''}

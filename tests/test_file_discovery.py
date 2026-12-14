@@ -1,4 +1,5 @@
 import asyncio
+import json
 import socket
 import tempfile
 import unittest
@@ -7,11 +8,16 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 
-from app.main import app
+from app.main import _correlate_discoveries, app
 from discovery.file_discovery import (
+    DEFAULT_WORDLIST,
     DEFAULT_WORDLIST_FILE,
+    MAX_OPENAPI_DOCUMENT_BYTES,
+    MAX_OPENAPI_ENDPOINTS,
+    FetchResult,
     FileDiscovery,
     _wordlist_entries,
+    _openapi_endpoint_records,
     available_wordlists,
     extract_javascript_endpoints,
     extract_script_urls,
@@ -42,6 +48,14 @@ class FileDiscoveryTests(unittest.TestCase):
         self.assertEqual(
             DEFAULT_WORDLIST_FILE,
             "httparchive_apiroutes_2026_02_27.txt",
+        )
+        self.assertTrue(
+            {
+                "openapi.yaml",
+                "openapi.yml",
+                "swagger.yaml",
+                "swagger.yml",
+            }.issubset(set(DEFAULT_WORDLIST.splitlines()))
         )
         self.assertEqual(
             {item["id"] for item in wordlists},
@@ -592,7 +606,7 @@ class FileDiscoveryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "public IP addresses"):
                 asyncio.run(_resolve_public_address("example.test", 443))
 
-    def test_remote_discovery_fetches_only_pinned_same_origin_html_and_scripts(self):
+    def test_remote_discovery_fetches_only_pinned_same_origin_and_openapi_paths(self):
         requests = []
 
         def handler(request):
@@ -627,7 +641,19 @@ class FileDiscoveryTests(unittest.TestCase):
                 )
             )
 
-        self.assertEqual([request.url.path for request in requests], ["/", "/app.js"])
+        self.assertEqual(
+            [request.url.path for request in requests],
+            [
+                "/",
+                "/app.js",
+                "/openapi.json",
+                "/openapi.yaml",
+                "/openapi.yml",
+                "/swagger.json",
+                "/swagger.yaml",
+                "/swagger.yml",
+            ],
+        )
         self.assertTrue(
             all(request.url.host == "93.184.216.34" for request in requests)
         )
@@ -639,10 +665,100 @@ class FileDiscoveryTests(unittest.TestCase):
             "example.test",
         )
         self.assertEqual(result["summary"]["wordlist_paths"], 0)
-        self.assertEqual(result["summary"]["requests_made"], 2)
+        self.assertEqual(result["summary"]["requests_made"], 8)
+        self.assertEqual(result["summary"]["openapi_document_probe_count"], 6)
         self.assertTrue(
             any(item["url"] == "https://example.test/api/items" for item in result["results"])
         )
+
+    def test_remote_discovery_probes_and_parses_openapi_yaml(self):
+        requests = []
+        progress_events = []
+        document = b"""openapi: 3.0.1
+info:
+  title: Remote API
+  version: '1'
+servers:
+  - url: ''
+paths:
+  /health:
+    get:
+      responses:
+        '200':
+          description: OK
+"""
+
+        def handler(request):
+            requests.append(request)
+            if request.url.path == "/":
+                return httpx.Response(
+                    200,
+                    content="<html><title>API</title></html>",
+                    headers={"content-type": "text/html"},
+                )
+            if request.url.path == "/openapi.yaml":
+                return httpx.Response(
+                    200,
+                    content=document,
+                    headers={"content-type": "application/yaml"},
+                )
+            return httpx.Response(404, content="missing")
+
+        async def progress_callback(event):
+            progress_events.append(event)
+
+        with patch(
+            "discovery.file_discovery._resolve_public_address",
+            new_callable=AsyncMock,
+            return_value="93.184.216.34",
+        ):
+            result = asyncio.run(
+                FileDiscovery(httpx.MockTransport(handler)).scan(
+                    "https://example.test:9000",
+                    wordlist="robots.txt",
+                    requests_per_second=5,
+                    progress_callback=progress_callback,
+                )
+            )
+
+        openapi_records = [
+            item for item in result["results"] if "openapi" in item.get("sources", [])
+        ]
+        self.assertEqual(len(openapi_records), 1)
+        self.assertEqual(openapi_records[0]["path"], "/health")
+        self.assertEqual(openapi_records[0]["verification_status"], "discovered")
+        self.assertEqual(result["summary"]["wordlist_paths"], 0)
+        self.assertEqual(result["summary"]["openapi_documents_parsed"], 1)
+        self.assertEqual(result["summary"]["openapi_endpoint_count"], 1)
+        self.assertEqual(result["summary"]["openapi_document_probe_count"], 6)
+        self.assertEqual(
+            [request.url.path for request in requests],
+            [
+                "/",
+                "/openapi.json",
+                "/openapi.yaml",
+                "/openapi.yml",
+                "/swagger.json",
+                "/swagger.yaml",
+                "/swagger.yml",
+            ],
+        )
+        self.assertTrue(all(request.method == "GET" for request in requests))
+        self.assertTrue(
+            all(request.url.host == "93.184.216.34" for request in requests)
+        )
+        self.assertTrue(
+            all(request.headers["host"] == "example.test:9000" for request in requests)
+        )
+        self.assertFalse(any(request.url.path == "/health" for request in requests))
+        discovery_summary = next(
+            event
+            for event in progress_events
+            if event["stage"] == "File Discovery"
+            and event["status"] == "completed"
+        )
+        self.assertIn("parsed 1 document(s)", discovery_summary["detail"])
+        self.assertIn("found 1 operation(s)", discovery_summary["detail"])
 
     def test_remote_discovery_rejects_private_dns_results_before_request(self):
         requests = []
@@ -715,9 +831,21 @@ class FileDiscoveryTests(unittest.TestCase):
                 )
             )
 
-        self.assertEqual(requests, ["https://93.184.216.34/"])
+        self.assertEqual(
+            requests,
+            [
+                "https://93.184.216.34/",
+                "https://93.184.216.34/openapi.json",
+                "https://93.184.216.34/openapi.yaml",
+                "https://93.184.216.34/openapi.yml",
+                "https://93.184.216.34/swagger.json",
+                "https://93.184.216.34/swagger.yaml",
+                "https://93.184.216.34/swagger.yml",
+            ],
+        )
         self.assertEqual(result["summary"]["wordlist_paths"], 0)
-        self.assertEqual(result["summary"]["requests_made"], 1)
+        self.assertEqual(result["summary"]["requests_made"], 7)
+        self.assertEqual(result["summary"]["openapi_document_probe_count"], 6)
         self.assertEqual(len(result["results"]), 1)
         self.assertEqual(
             result["results"][0]["classification"],
@@ -1021,6 +1149,623 @@ class FileDiscoveryTests(unittest.TestCase):
         self.assertEqual(scan.await_args.kwargs["wordlist_limit"], 2)
         self.assertTrue(response.json()["summary"]["wordlist_truncated"])
 
+    def test_openapi_json_extracts_routes_metadata_and_keeps_templates_discovered(self):
+        requests = []
+        spec = {
+            "openapi": "3.0.3",
+            "servers": [{"url": "/service/v1"}],
+            "security": [{"bearerAuth": ["orders:read"]}],
+            "paths": {
+                "/orders": {
+                    "get": {
+                        "parameters": [
+                            {
+                                "name": "status",
+                                "in": "query",
+                                "schema": {"type": "string"},
+                            }
+                        ]
+                    },
+                    "post": {
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "$ref": "#/components/schemas/Order"
+                                    }
+                                }
+                            },
+                        }
+                    },
+                },
+                "/orders/{orderId}": {
+                    "parameters": [
+                        {
+                            "name": "orderId",
+                            "in": "path",
+                            "required": True,
+                            "schema": {"type": "integer"},
+                        }
+                    ],
+                    "get": {},
+                },
+            },
+            "components": {
+                "schemas": {
+                    "Order": {
+                        "type": "object",
+                        "properties": {
+                            "customerId": {"type": "string"},
+                            "amount": {"type": "number", "example": "not-retained"},
+                            "external": {
+                                "$ref": "https://outside.invalid/schema.json"
+                            },
+                        },
+                    }
+                },
+                "securitySchemes": {
+                    "bearerAuth": {
+                        "type": "http",
+                        "scheme": "bearer",
+                        "bearerFormat": "JWT",
+                    }
+                },
+            },
+        }
+
+        def handler(request):
+            requests.append((request.method, request.url.host, request.url.path))
+            if request.url.path == "/openapi.json":
+                return httpx.Response(
+                    200,
+                    json=spec,
+                    headers={"content-type": "application/json"},
+                )
+            return httpx.Response(404, content="missing")
+
+        result = asyncio.run(
+            FileDiscovery(httpx.MockTransport(handler)).scan(
+                FRONTEND,
+                wordlist="openapi.json",
+                analyze_javascript=False,
+                requests_per_second=5,
+            )
+        )
+        records = [
+            item for item in result["results"] if "openapi" in item.get("sources", [])
+        ]
+        by_method_path = {
+            (item["method"], item["path"]): item for item in records
+        }
+
+        get_orders = by_method_path[("GET", "/service/v1/orders")]
+        post_orders = by_method_path[("POST", "/service/v1/orders")]
+        get_order = by_method_path[("GET", "/service/v1/orders/{orderId}")]
+        self.assertEqual(get_orders["verification_status"], "discovered")
+        self.assertEqual(get_orders["parameters"][0]["name"], "status")
+        self.assertEqual(
+            get_orders["auth_metadata"]["schemes"][0]["scheme"],
+            "bearer",
+        )
+        self.assertEqual(post_orders["request_body_fields"], ["customerId", "amount", "external"])
+        self.assertEqual(post_orders["request_content_type"], "application/json")
+        self.assertEqual(post_orders["request_content_type_evidence"], "openapi")
+        self.assertTrue(post_orders["request_body_required"])
+        self.assertTrue(get_order["is_template"])
+        self.assertEqual(get_order["verification_status"], "discovered")
+        self.assertNotIn("not-retained", str(records))
+        self.assertFalse(any(host == "outside.invalid" for _, host, _ in requests))
+        self.assertFalse(
+            any("/service/v1/orders" in path for _, _, path in requests)
+        )
+        self.assertTrue(all(method == "GET" for method, _, _ in requests))
+        self.assertEqual(result["summary"]["openapi_documents_parsed"], 1)
+
+    def test_openapi_empty_server_url_emits_nine_discovered_operations(self):
+        document = """
+openapi: 3.0.1
+info:
+  title: Sample API
+  version: '0.1'
+servers:
+  - url: ''
+paths:
+  /:
+    get:
+      responses:
+        '200':
+          content:
+            text/html:
+              schema:
+                type: string
+          description: HTML response
+  /eval:
+    get:
+      parameters:
+        - in: header
+          name: X-Auth-Token
+          example: EXAMPLE_TOKEN_NOT_USED
+          schema:
+            type: string
+        - in: query
+          name: s
+          schema:
+            type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: string
+          description: JSON response
+  /help:
+    get:
+      responses:
+        '200':
+          content:
+            text/html:
+              schema:
+                type: string
+          description: HTML response
+  /search:
+    post:
+      requestBody:
+        content:
+          application/xml:
+            schema:
+              type: object
+              properties:
+                user:
+                  type: string
+      responses:
+        '200':
+          content:
+            application/xml:
+              schema:
+                type: string
+          description: XML response
+  /tokens:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username:
+                  type: string
+                password:
+                  type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: string
+          description: Success
+        '400':
+          content:
+            application/problem+json:
+              schema:
+                type: string
+          description: Invalid input
+        '401':
+          content:
+            application/json:
+              schema:
+                type: string
+          description: Unauthorized
+  /uptime/{flag}:
+    get:
+      parameters:
+        - in: path
+          name: flag
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: string
+          description: Success
+  /user:
+    post:
+      parameters:
+        - in: header
+          name: X-Auth-Token
+          example: EXAMPLE_TOKEN_NOT_USED
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username:
+                  type: string
+                password:
+                  type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: string
+          description: Success
+  /user/{user}:
+    get:
+      parameters:
+        - in: path
+          name: user
+          required: true
+          schema:
+            type: string
+        - in: header
+          name: X-Auth-Token
+          example: EXAMPLE_TOKEN_NOT_USED
+          schema:
+            type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: string
+          description: Success
+  /widget:
+    post:
+      parameters:
+        - in: header
+          name: X-Auth-Token
+          example: EXAMPLE_TOKEN_NOT_USED
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: string
+          description: Success
+"""
+        body = document.encode("utf-8")
+        response = FetchResult(
+            status_code=200,
+            content_type="application/yaml",
+            size=len(body),
+            elapsed_ms=0,
+            body=body,
+        )
+
+        records = _openapi_endpoint_records(
+            "https://api.example.test/docs/openapi.yaml",
+            response,
+            {"https://api.example.test"},
+            MAX_OPENAPI_ENDPOINTS,
+        )
+        by_method_path = {
+            (item["method"], item["path"]): item for item in records
+        }
+
+        self.assertEqual(len(records), 9)
+        self.assertEqual(
+            set(by_method_path),
+            {
+                ("GET", "/"),
+                ("GET", "/eval"),
+                ("GET", "/help"),
+                ("POST", "/search"),
+                ("POST", "/tokens"),
+                ("GET", "/uptime/{flag}"),
+                ("POST", "/user"),
+                ("GET", "/user/{user}"),
+                ("POST", "/widget"),
+            },
+        )
+        templates = [item for item in records if item["is_template"]]
+        self.assertEqual(
+            {item["path"] for item in templates},
+            {"/uptime/{flag}", "/user/{user}"},
+        )
+        self.assertTrue(
+            all(item["verification_status"] == "discovered" for item in records)
+        )
+        self.assertTrue(
+            all(
+                item["server_resolution_assumption"]
+                == "empty_server_url_resolved_to_document_root_origin"
+                for item in records
+            )
+        )
+        self.assertEqual(
+            by_method_path[("GET", "/eval")]["response_content_types"],
+            {"200": ["application/json"]},
+        )
+        self.assertEqual(
+            by_method_path[("POST", "/tokens")]["response_content_types"],
+            {
+                "200": ["application/json"],
+                "400": ["application/problem+json"],
+                "401": ["application/json"],
+            },
+        )
+        self.assertEqual(
+            by_method_path[("POST", "/search")]["request_body_fields"],
+            ["user"],
+        )
+        self.assertEqual(
+            by_method_path[("POST", "/search")]["request_content_types"],
+            ["application/xml"],
+        )
+        self.assertEqual(
+            by_method_path[("GET", "/eval")]["parameters"][0]["name"],
+            "X-Auth-Token",
+        )
+        self.assertNotIn("EXAMPLE_TOKEN_NOT_USED", str(records))
+        self.assertTrue(all("content_type" not in item for item in records))
+
+    def test_openapi_missing_empty_and_relative_servers_resolve_in_scope(self):
+        source_url = "https://api.example.test/docs/openapi.json"
+
+        def records_for(document):
+            body = json.dumps(document).encode("utf-8")
+            return _openapi_endpoint_records(
+                source_url,
+                FetchResult(200, "application/json", len(body), 0, body),
+                {"https://api.example.test"},
+                10,
+            )
+
+        base_spec = {
+            "openapi": "3.0.1",
+            "paths": {"/health": {"get": {}}},
+        }
+        cases = (
+            ("missing", {}, "https://api.example.test", "/health"),
+            ("empty", {"servers": []}, "https://api.example.test", "/health"),
+            (
+                "relative",
+                {"servers": [{"url": "v1"}]},
+                "https://api.example.test",
+                "/docs/v1/health",
+            ),
+        )
+        for label, additions, expected_origin, expected_path in cases:
+            with self.subTest(server_case=label):
+                document = {**base_spec, **additions}
+                records = records_for(document)
+                self.assertEqual(len(records), 1)
+                self.assertEqual(records[0]["resolved_origin"], expected_origin)
+                self.assertEqual(records[0]["path"], expected_path)
+
+    def test_swagger_yaml_extracts_v2_base_path_body_parameters_and_auth(self):
+        requests = []
+        document = """
+swagger: "2.0"
+host: localhost:3000
+schemes:
+  - http
+basePath: /v2
+consumes:
+  - application/json
+security:
+  - ApiKeyAuth: []
+securityDefinitions:
+  ApiKeyAuth:
+    type: apiKey
+    name: X-API-Key
+    in: header
+paths:
+  /reports:
+    post:
+      parameters:
+        - in: body
+          name: report
+          required: true
+          schema:
+            $ref: "#/definitions/Report"
+      responses:
+        "200":
+          description: OK
+  /users/{userId}:
+    get:
+      parameters:
+        - in: path
+          name: userId
+          required: true
+          type: string
+      responses:
+        "200":
+          description: OK
+definitions:
+  Report:
+    type: object
+    properties:
+      title:
+        type: string
+      ownerId:
+        type: integer
+"""
+
+        def handler(request):
+            requests.append((request.method, request.url.path))
+            if request.url.path == "/swagger.yml":
+                return httpx.Response(
+                    200,
+                    content=document,
+                    headers={"content-type": "application/yaml"},
+                )
+            return httpx.Response(404, content="missing")
+
+        result = asyncio.run(
+            FileDiscovery(httpx.MockTransport(handler)).scan(
+                FRONTEND,
+                wordlist="swagger.yml",
+                analyze_javascript=False,
+                requests_per_second=5,
+            )
+        )
+        records = [
+            item for item in result["results"] if "openapi" in item.get("sources", [])
+        ]
+        by_method_path = {
+            (item["method"], item["path"]): item for item in records
+        }
+        post_report = by_method_path[("POST", "/v2/reports")]
+        get_user = by_method_path[("GET", "/v2/users/{userId}")]
+
+        self.assertEqual(post_report["openapi_version"], "2.0")
+        self.assertEqual(post_report["request_body_fields"], ["title", "ownerId"])
+        self.assertEqual(post_report["request_content_type"], "application/json")
+        self.assertEqual(
+            post_report["auth_metadata"]["schemes"][0]["parameter_name"],
+            "X-API-Key",
+        )
+        self.assertTrue(get_user["is_template"])
+        self.assertEqual(get_user["parameters"][0]["in"], "path")
+        self.assertFalse(any(path.startswith("/v2/") for _, path in requests))
+        self.assertTrue(all(method == "GET" for method, _ in requests))
+
+    def test_openapi_server_outside_scope_is_ignored(self):
+        requests = []
+        spec = {
+            "openapi": "3.1.0",
+            "servers": [{"url": "https://outside.invalid/v1"}],
+            "paths": {"/orders": {"get": {}}},
+        }
+
+        def handler(request):
+            requests.append((request.method, request.url.host, request.url.path))
+            if request.url.path == "/openapi.json":
+                return httpx.Response(
+                    200,
+                    json=spec,
+                    headers={"content-type": "application/json"},
+                )
+            return httpx.Response(404, content="missing")
+
+        result = asyncio.run(
+            FileDiscovery(httpx.MockTransport(handler)).scan(
+                FRONTEND,
+                wordlist="openapi.json",
+                analyze_javascript=False,
+                requests_per_second=5,
+            )
+        )
+        openapi_records = [
+            item for item in result["results"] if "openapi" in item.get("sources", [])
+        ]
+
+        self.assertEqual(openapi_records, [])
+        self.assertFalse(any(host == "outside.invalid" for _, host, _ in requests))
+
+    def test_openapi_parser_enforces_document_and_endpoint_limits(self):
+        body = (
+            '{"openapi":"3.0.3","paths":{'
+            + ",".join(
+                f'"/route-{index}":{{"get":{{}}}}'
+                for index in range(MAX_OPENAPI_ENDPOINTS + 10)
+            )
+            + "}}"
+        ).encode("utf-8")
+        response = FetchResult(
+            status_code=200,
+            content_type="application/json",
+            size=len(body),
+            elapsed_ms=0,
+            body=body,
+        )
+
+        records = _openapi_endpoint_records(
+            "http://localhost:3000/openapi.json",
+            response,
+            {"http://localhost:3000"},
+            MAX_OPENAPI_ENDPOINTS + 10,
+        )
+        oversized_response = FetchResult(
+            status_code=200,
+            content_type="application/json",
+            size=MAX_OPENAPI_DOCUMENT_BYTES + 1,
+            elapsed_ms=0,
+            body=b" " * (MAX_OPENAPI_DOCUMENT_BYTES + 1),
+        )
+
+        self.assertEqual(len(records), MAX_OPENAPI_ENDPOINTS)
+        self.assertIsNone(
+            _openapi_endpoint_records(
+                "http://localhost:3000/openapi.json",
+                oversized_response,
+                {"http://localhost:3000"},
+                MAX_OPENAPI_ENDPOINTS,
+            )
+        )
+
+    def test_file_wordlist_does_not_send_dynamic_templates(self):
+        requests = []
+
+        def handler(request):
+            requests.append(request.url.path)
+            return httpx.Response(404, content="missing")
+
+        result = asyncio.run(
+            FileDiscovery(httpx.MockTransport(handler)).scan(
+                FRONTEND,
+                wordlist="/api/users/{userId}\n/api/users/:userId",
+                analyze_javascript=False,
+                requests_per_second=5,
+            )
+        )
+
+        self.assertEqual(result["summary"]["wordlist_paths"], 0)
+        self.assertNotIn("/api/users/{userId}", requests)
+        self.assertNotIn("/api/users/:userId", requests)
+
+    def test_openapi_records_flow_through_correlation_without_security_probes(self):
+        record = {
+            "url": "http://localhost:3000/v1/orders/{orderId}",
+            "resolved_url": "http://localhost:3000/v1/orders/{orderId}",
+            "method": "GET",
+            "path": "/v1/orders/{orderId}",
+            "is_api_endpoint": True,
+            "is_template": True,
+            "template": "/v1/orders/{orderId}",
+            "classification": "api_endpoint",
+            "verification_status": "discovered",
+            "resolution_status": "resolved",
+            "sources": ["openapi"],
+            "parameters": [{"name": "orderId", "in": "path", "required": True}],
+            "auth_metadata": {"requirements": [], "schemes": []},
+            "request_body_fields": [],
+            "request_content_types": [],
+            "evidence": [{"source_url": "http://localhost:3000/openapi.json"}],
+        }
+
+        inventory, security_targets = _correlate_discoveries(
+            [],
+            [record],
+            FRONTEND.rstrip("/"),
+            FRONTEND.rstrip("/"),
+            security_target=FRONTEND.rstrip("/"),
+        )
+
+        correlated = next(item for item in inventory if "openapi" in item["sources"])
+        self.assertEqual(correlated["verification_status"], "discovered")
+        self.assertEqual(correlated["template"], "/v1/orders/{orderId}")
+        self.assertEqual(correlated["parameters"][0]["name"], "orderId")
+        self.assertEqual(correlated["auth_metadata"]["requirements"], [])
+        self.assertEqual(security_targets, [])
 
 
 if __name__ == "__main__":

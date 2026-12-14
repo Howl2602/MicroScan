@@ -58,8 +58,10 @@ class KiteRunner:
         return f"{parsed.scheme}://{parsed.netloc}"
 
     @staticmethod
-    def _command_target(normalized_target):
-        return urlsplit(normalized_target).netloc
+    def _write_target_file(temp_dir, normalized_target):
+        target_file = Path(temp_dir) / "targets.txt"
+        target_file.write_text(f"{normalized_target}\n", encoding="utf-8")
+        return str(target_file)
 
     def _parse_json_lines(self, output):
         results = []
@@ -153,36 +155,42 @@ class KiteRunner:
                 timeout_seconds=timeout_seconds,
             )
 
-        command = [
-            self.executable,
-            "scan",
-            self._command_target(normalized_target),
-            f"-A=apiroutes-260227:{limit}",
-            "-x", "3",
-            "-j", "1",
-            "-q",
-            "-o", "json",
-        ]
+        with tempfile.TemporaryDirectory(prefix="microscan-kiterunner-scan-") as temp_dir:
+            target_file = self._write_target_file(temp_dir, normalized_target)
+            command = [
+                self.executable,
+                "scan",
+                target_file,
+                f"-A=apiroutes-260227:{limit}",
+                "-x", "3",
+                "-j", "1",
+                "-q",
+                "-o", "json",
+            ]
 
-        try:
-            result = subprocess.run(
-                command,
-                capture_output=True,
-                text=True,
-                timeout=(
-                    self.DEFAULT_SCAN_TIMEOUT_SECONDS
-                    if timeout_seconds is None
-                    else max(
-                        5,
-                        min(int(timeout_seconds), self.MAX_SCAN_TIMEOUT_SECONDS),
-                    )
-                ),
-                check=False,
-            )
-        except FileNotFoundError as exc:
-            raise FileNotFoundError(f"Kiterunner executable not found: {self.executable}") from exc
-        except subprocess.TimeoutExpired as exc:
-            raise TimeoutError(f"Kiterunner timed out while scanning {normalized_target}") from exc
+            try:
+                result = subprocess.run(
+                    command,
+                    capture_output=True,
+                    text=True,
+                    timeout=(
+                        self.DEFAULT_SCAN_TIMEOUT_SECONDS
+                        if timeout_seconds is None
+                        else max(
+                            5,
+                            min(int(timeout_seconds), self.MAX_SCAN_TIMEOUT_SECONDS),
+                        )
+                    ),
+                    check=False,
+                )
+            except FileNotFoundError as exc:
+                raise FileNotFoundError(
+                    f"Kiterunner executable not found: {self.executable}"
+                ) from exc
+            except subprocess.TimeoutExpired as exc:
+                raise TimeoutError(
+                    f"Kiterunner timed out while scanning {normalized_target}"
+                ) from exc
 
         output_text = "\n".join(part for part in [result.stdout, result.stderr] if part)
         results = self._parse_json_lines(output_text)
@@ -247,13 +255,14 @@ class KiteRunner:
             raise ValueError("The selected wordlist contains no static paths to scan.")
 
         with tempfile.TemporaryDirectory(prefix="microscan-kiterunner-wordlist-") as temp_dir:
+            target_file = self._write_target_file(temp_dir, normalized_target)
             text_path = Path(temp_dir) / "routes.txt"
             compiled_wordlist = Path(temp_dir) / "routes.kite"
             self._compile_wordlist(paths, text_path, compiled_wordlist, "custom")
             command = [
                 self.executable,
                 "scan",
-                self._command_target(normalized_target),
+                target_file,
                 "-w",
                 str(compiled_wordlist),
                 "-x",
@@ -349,6 +358,7 @@ class KiteRunner:
 
         route_limit = max(1, min(int(num or self.MAX_SEED_SCAN_ROUTES), self.MAX_SEED_SCAN_ROUTES))
         with tempfile.TemporaryDirectory(prefix="microscan-kiterunner-seeds-") as temp_dir:
+            target_file = self._write_target_file(temp_dir, normalized_target)
             seed_text = Path(temp_dir) / "seeds.txt"
             seed_wordlist = Path(temp_dir) / "seeds.kite"
             self._compile_wordlist(
@@ -358,7 +368,7 @@ class KiteRunner:
             command = [
                 self.executable,
                 "scan",
-                self._command_target(normalized_target),
+                target_file,
                 "-w",
                 str(seed_wordlist),
                 f"-A=apiroutes-260227:{route_limit}",

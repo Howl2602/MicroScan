@@ -1754,13 +1754,45 @@ def _correlate_discoveries(
             record["status_code"] = file_result["status_code"]
         if file_result.get("content_type") is not None:
             record["content_type"] = file_result["content_type"]
+        file_sources = file_result.get("sources")
+        file_sources = file_sources if isinstance(file_sources, list) else []
         if isinstance(file_result.get("request_body_fields"), list):
-            record["request_body_fields"] = file_result["request_body_fields"]
+            if "openapi" in file_sources:
+                body_fields = record.setdefault("request_body_fields", [])
+                for field in file_result["request_body_fields"]:
+                    if field not in body_fields:
+                        body_fields.append(field)
+            else:
+                record["request_body_fields"] = file_result["request_body_fields"]
         if file_result.get("request_content_type"):
             record["request_content_type"] = file_result["request_content_type"]
             record["request_content_type_evidence"] = file_result.get(
                 "request_content_type_evidence"
             )
+        for key in (
+            "parameters",
+            "request_content_types",
+        ):
+            values = file_result.get(key)
+            if isinstance(values, list):
+                merged_values = record.setdefault(key, [])
+                for value in values:
+                    if value not in merged_values:
+                        merged_values.append(value)
+        for key in (
+            "request_body_required",
+            "auth_metadata",
+            "openapi_version",
+            "operation_id",
+            "template",
+            "is_template",
+            "resolved_origin",
+        ):
+            value = file_result.get(key)
+            if value is not None and record.get(key) is None:
+                record[key] = value
+        if file_result.get("is_template"):
+            record["is_template"] = True
         allow_methods = _endpoint_allow_methods(file_result)
         if file_result.get("status_code") == 405 and allow_methods:
             record["allow"] = allow_methods
@@ -2031,6 +2063,7 @@ async def _run_scan_pipeline(
                 gateway_target=file_verification_target,
                 progress_callback=emit,
                 wordlist_limit=wordlist_limit,
+                authorized_origins=authorized_origins,
             )
             if wordlist_truncated:
                 file_result.setdefault("summary", {})["wordlist_truncated"] = True
@@ -2340,6 +2373,7 @@ async def _run_scan_pipeline(
                     analyze_javascript=True,
                     verify_endpoints=False,
                     progress_callback=emit,
+                    authorized_origins=authorized_origins,
                 )
                 _merge_file_discovery_results(file_result, origin_files)
                 newly_authorized_origins = (

@@ -938,7 +938,6 @@ class ScanPipelineTests(unittest.TestCase):
             {"javascript", "kiterunner"},
         )
         self.assertEqual(matching[0]["verification_status"], "verified")
-
         payload = response.json()
         self.assertEqual(payload["discovery_target"], FRONTEND)
         users_record = next(

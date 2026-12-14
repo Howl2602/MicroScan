@@ -3,6 +3,7 @@ import hashlib
 import html
 import ipaddress
 import inspect
+import json
 import math
 import re
 import socket
@@ -13,6 +14,8 @@ from pathlib import Path
 from urllib.parse import quote, unquote, urljoin, urlsplit, urlunsplit
 
 import httpx
+import yaml
+from yaml.events import AliasEvent
 
 
 DEFAULT_WORDLIST = (
@@ -21,6 +24,10 @@ DEFAULT_WORDLIST = (
     "swagger\n"
     "swagger.json\n"
     "openapi.json\n"
+    "openapi.yaml\n"
+    "openapi.yml\n"
+    "swagger.yaml\n"
+    "swagger.yml\n"
     "api-docs\n"
     "docs\n"
     "static/\n"
@@ -30,11 +37,25 @@ DEFAULT_WORDLIST = (
     "config.bak\n"
     ".env.bak"
 )
+REMOTE_OPENAPI_DOCUMENT_PATHS = (
+    "openapi.json",
+    "openapi.yaml",
+    "openapi.yml",
+    "swagger.json",
+    "swagger.yaml",
+    "swagger.yml",
+)
 WORDLIST_DIRECTORY = Path(__file__).resolve().parent / "wordlist"
 DEFAULT_WORDLIST_FILE = "httparchive_apiroutes_2026_02_27.txt"
 DEFAULT_WORDLIST_LIMIT = 100
 MAX_WORDLIST_ENTRIES = 1000
 MAX_BODY_BYTES = 1024 * 1024
+MAX_OPENAPI_DOCUMENT_BYTES = MAX_BODY_BYTES
+MAX_OPENAPI_DOCUMENTS = 20
+MAX_OPENAPI_ENDPOINTS = 500
+MAX_OPENAPI_YAML_EVENTS = 100_000
+MAX_OPENAPI_YAML_ALIASES = 100
+MAX_OPENAPI_FIELDS = 100
 MAX_SCRIPTS = 10
 MAX_JS_ENDPOINTS = 100
 MAX_HTML_ENDPOINTS = 100
@@ -43,6 +64,16 @@ MAX_CONFIGURABLE_EXECUTION_SECONDS = 300
 MAX_EVIDENCE_CHARS = 180
 MAX_KITERUNNER_SEEDS = 20
 IPV6_GLOBAL_UNICAST = ipaddress.ip_network("2000::/3")
+OPENAPI_METHODS = (
+    "get",
+    "put",
+    "post",
+    "delete",
+    "options",
+    "head",
+    "patch",
+    "trace",
+)
 
 SECRET_PATTERN = re.compile(
     r"(?i)(authorization|cookie|password|passwd|token|api[_-]?key|access[_-]?key|private[_-]?key|secret)"
@@ -622,10 +653,540 @@ def _wordlist_entries(wordlist: str | None, limit=DEFAULT_WORDLIST_LIMIT) -> lis
             continue
         if "?" in path or "#" in path or "\\" in path:
             raise ValueError("Wordlist entries must be plain paths without queries or fragments.")
+        if DYNAMIC_TEMPLATE_PATTERN.search(path):
+            continue
         entries.append(path)
         if len(entries) > limit:
             raise ValueError(f"Wordlists are limited to {limit} paths.")
     return list(dict.fromkeys(entries))
+
+
+def _is_openapi_candidate(body: bytes, content_type: str | None, source_url: str) -> bool:
+    if not body or len(body) > MAX_OPENAPI_DOCUMENT_BYTES:
+        return False
+    content_type = (content_type or "").lower()
+    path = urlsplit(source_url).path.lower()
+    if "yaml" in content_type or path.endswith((".yaml", ".yml")):
+        return True
+    prefix = body[:8192].lstrip()
+    if path.endswith(".json"):
+        return True
+    return bool(
+        re.search(
+            rb'(?m)(?:"(?:openapi|swagger)"\s*:|^\s*(?:openapi|swagger)\s*:)',
+            prefix,
+            re.IGNORECASE,
+        )
+    )
+
+
+def _load_openapi_document(
+    body: bytes,
+    content_type: str | None,
+    source_url: str,
+):
+    if not _is_openapi_candidate(body, content_type, source_url):
+        return None
+    try:
+        document = body.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return None
+
+    spec = None
+    if (
+        "json" in (content_type or "").lower()
+        or urlsplit(source_url).path.lower().endswith(".json")
+        or document.lstrip().startswith(("{", "["))
+    ):
+        try:
+            spec = json.loads(document)
+        except json.JSONDecodeError:
+            pass
+
+    if spec is None:
+        alias_count = 0
+        try:
+            for event_count, event in enumerate(
+                yaml.parse(document, Loader=yaml.SafeLoader),
+                start=1,
+            ):
+                if event_count > MAX_OPENAPI_YAML_EVENTS:
+                    return None
+                if isinstance(event, AliasEvent):
+                    alias_count += 1
+                    if alias_count > MAX_OPENAPI_YAML_ALIASES:
+                        return None
+            spec = yaml.safe_load(document)
+        except (yaml.YAMLError, RecursionError):
+            return None
+
+    if not isinstance(spec, dict) or not isinstance(spec.get("paths"), dict):
+        return None
+    version = spec.get("openapi")
+    if isinstance(version, str) and re.fullmatch(r"3\.\d+(?:\.\d+)?", version):
+        return spec, version
+    if spec.get("swagger") == "2.0":
+        return spec, "2.0"
+    return None
+
+
+def _resolve_openapi_ref(spec: dict, value, seen=()):
+    if not isinstance(value, dict) or "$ref" not in value:
+        return value
+    reference = value.get("$ref")
+    if (
+        not isinstance(reference, str)
+        or not reference.startswith("#/")
+        or reference in seen
+        or len(seen) >= 10
+    ):
+        return None
+    target = spec
+    for token in unquote(reference[2:]).split("/"):
+        token = token.replace("~1", "/").replace("~0", "~")
+        if isinstance(target, dict):
+            target = target.get(token)
+        elif isinstance(target, list) and token.isdigit():
+            index = int(token)
+            target = target[index] if index < len(target) else None
+        else:
+            return None
+        if target is None:
+            return None
+    return _resolve_openapi_ref(spec, target, (*seen, reference))
+
+
+def _openapi_schema_fields(spec: dict, schema, seen=()):
+    schema = _resolve_openapi_ref(spec, schema)
+    if not isinstance(schema, dict) or id(schema) in seen:
+        return []
+    seen = (*seen, id(schema))
+    fields = []
+    properties = schema.get("properties")
+    if isinstance(properties, dict):
+        fields.extend(
+            name for name in properties if isinstance(name, str) and name
+        )
+    for composition in ("allOf", "oneOf", "anyOf"):
+        members = schema.get(composition)
+        if isinstance(members, list):
+            for member in members:
+                fields.extend(_openapi_schema_fields(spec, member, seen))
+    return list(dict.fromkeys(fields))[:MAX_OPENAPI_FIELDS]
+
+
+def _openapi_parameters(spec: dict, path_item: dict, operation: dict):
+    parameters = {}
+    for source in (path_item.get("parameters"), operation.get("parameters")):
+        if not isinstance(source, list):
+            continue
+        for raw_parameter in source:
+            parameter = _resolve_openapi_ref(spec, raw_parameter)
+            if not isinstance(parameter, dict):
+                continue
+            name = parameter.get("name")
+            location = parameter.get("in")
+            if not isinstance(name, str) or not name or not isinstance(location, str):
+                continue
+            schema = _resolve_openapi_ref(spec, parameter.get("schema"))
+            schema_type = (
+                schema.get("type")
+                if isinstance(schema, dict)
+                else parameter.get("type")
+            )
+            item = {
+                "name": name[:128],
+                "in": location[:32],
+                "required": (
+                    parameter.get("required") is True or location == "path"
+                ),
+            }
+            if isinstance(schema_type, str):
+                item["type"] = schema_type[:64]
+            schema_format = (
+                schema.get("format")
+                if isinstance(schema, dict)
+                else parameter.get("format")
+            )
+            if isinstance(schema_format, str):
+                item["format"] = schema_format[:64]
+            parameters[(name, location)] = item
+    return list(parameters.values())[:MAX_OPENAPI_FIELDS]
+
+
+def _openapi_request_contract(
+    spec: dict,
+    path_item: dict,
+    operation: dict,
+):
+    request_content_types = []
+    body_fields = []
+    body_required = False
+
+    if isinstance(spec.get("openapi"), str):
+        request_body = _resolve_openapi_ref(spec, operation.get("requestBody"))
+        content = request_body.get("content") if isinstance(request_body, dict) else None
+        if isinstance(content, dict):
+            for content_type, media_type in content.items():
+                if not isinstance(content_type, str):
+                    continue
+                request_content_types.append(content_type[:128])
+                if isinstance(media_type, dict):
+                    body_fields.extend(
+                        _openapi_schema_fields(spec, media_type.get("schema"))
+                    )
+        body_required = (
+            isinstance(request_body, dict)
+            and request_body.get("required") is True
+        )
+    else:
+        consumes = operation.get("consumes", spec.get("consumes", []))
+        if isinstance(consumes, list):
+            request_content_types.extend(
+                item[:128] for item in consumes if isinstance(item, str)
+            )
+        for source in (path_item.get("parameters"), operation.get("parameters")):
+            if not isinstance(source, list):
+                continue
+            for raw_parameter in source:
+                parameter = _resolve_openapi_ref(spec, raw_parameter)
+                if not isinstance(parameter, dict):
+                    continue
+                location = parameter.get("in")
+                if location == "body":
+                    body_required = (
+                        body_required or parameter.get("required") is True
+                    )
+                    body_fields.extend(
+                        _openapi_schema_fields(spec, parameter.get("schema"))
+                    )
+                elif location == "formData":
+                    name = parameter.get("name")
+                    if isinstance(name, str) and name:
+                        body_fields.append(name)
+
+    return (
+        list(dict.fromkeys(request_content_types))[:MAX_OPENAPI_FIELDS],
+        list(dict.fromkeys(body_fields))[:MAX_OPENAPI_FIELDS],
+        body_required,
+    )
+
+
+def _openapi_response_content_types(spec: dict, operation: dict, version: str):
+    responses = operation.get("responses")
+    if not isinstance(responses, dict):
+        return {}
+
+    produces = operation.get("produces", spec.get("produces", []))
+    produces = (
+        [
+            item[:128]
+            for item in produces[:MAX_OPENAPI_FIELDS]
+            if isinstance(item, str)
+        ]
+        if isinstance(produces, list)
+        else []
+    )
+    response_content_types = {}
+    for status_code, raw_response in list(responses.items())[:MAX_OPENAPI_FIELDS]:
+        if not isinstance(status_code, (str, int)) or isinstance(status_code, bool):
+            continue
+        content_types = []
+        if version == "2.0":
+            content_types = produces
+        else:
+            response = _resolve_openapi_ref(spec, raw_response)
+            content = response.get("content") if isinstance(response, dict) else None
+            if isinstance(content, dict):
+                content_types = [
+                    item[:128]
+                    for item in list(content)[:MAX_OPENAPI_FIELDS]
+                    if isinstance(item, str)
+                ]
+        if content_types:
+            response_content_types[str(status_code)[:32]] = list(
+                dict.fromkeys(content_types)
+            )
+    return response_content_types
+
+
+def _openapi_auth_metadata(spec: dict, operation: dict):
+    security = operation.get("security", spec.get("security"))
+    requirements = []
+    if isinstance(security, list):
+        for requirement in security[:MAX_OPENAPI_FIELDS]:
+            if not isinstance(requirement, dict):
+                continue
+            requirements.append(
+                {
+                    name[:128]: [
+                        scope[:128]
+                        for scope in scopes[:MAX_OPENAPI_FIELDS]
+                        if isinstance(scope, str)
+                    ]
+                    if isinstance(scopes, list)
+                    else []
+                    for name, scopes in requirement.items()
+                    if isinstance(name, str)
+                }
+            )
+
+    components = spec.get("components")
+    schemes = (
+        components.get("securitySchemes")
+        if isinstance(components, dict)
+        else spec.get("securityDefinitions")
+    )
+    safe_schemes = []
+    if isinstance(schemes, dict):
+        for name, definition in list(schemes.items())[:MAX_OPENAPI_FIELDS]:
+            definition = _resolve_openapi_ref(spec, definition)
+            if not isinstance(name, str) or not isinstance(definition, dict):
+                continue
+            item = {"name": name[:128]}
+            for field in ("type", "scheme", "in", "bearerFormat"):
+                value = definition.get(field)
+                if isinstance(value, str):
+                    item[field] = value[:128]
+            parameter_name = definition.get("name")
+            if isinstance(parameter_name, str):
+                item["parameter_name"] = parameter_name[:128]
+            safe_schemes.append(item)
+
+    if security is None and not safe_schemes:
+        return None
+    return {"requirements": requirements, "schemes": safe_schemes}
+
+
+def _openapi_origin(url: str):
+    try:
+        parsed = urlsplit(url)
+        if (
+            parsed.scheme.lower() not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+        ):
+            return None
+        port = parsed.port
+    except ValueError:
+        return None
+    scheme = parsed.scheme.lower()
+    hostname = parsed.hostname.lower()
+    host = f"[{hostname}]" if ":" in hostname else hostname
+    if port is not None and not (
+        (scheme == "http" and port == 80)
+        or (scheme == "https" and port == 443)
+    ):
+        host = f"{host}:{port}"
+    return f"{scheme}://{host}"
+
+
+def _openapi_server_bases(
+    spec: dict,
+    path_item: dict,
+    operation: dict,
+    source_url: str,
+    version: str,
+    authorized_origins: set[str],
+):
+    source_origin = _openapi_origin(source_url)
+    if source_origin not in authorized_origins:
+        return []
+    source_parts = urlsplit(source_url)
+    bases = {}
+
+    if version == "2.0":
+        host = spec.get("host") or source_parts.netloc
+        if not isinstance(host, str) or not host or any(
+            character in host for character in "/?#{}"
+        ):
+            return []
+        schemes = spec.get("schemes")
+        schemes = (
+            [scheme for scheme in schemes if scheme in {"http", "https"}]
+            if isinstance(schemes, list)
+            else []
+        )
+        if not schemes:
+            schemes = [source_parts.scheme]
+        base_path = spec.get("basePath", "/")
+        if not isinstance(base_path, str) or "?" in base_path or "#" in base_path:
+            return []
+        if not base_path.startswith("/"):
+            base_path = f"/{base_path}"
+        for scheme in schemes:
+            candidate = urlunsplit((scheme, host, base_path, "", ""))
+            origin = _openapi_origin(candidate)
+            if origin in authorized_origins:
+                base_url = f"{origin}{urlsplit(candidate).path.rstrip('/')}"
+                bases.setdefault(base_url, None)
+        return list(bases.items())
+
+    if "servers" in operation:
+        servers = operation.get("servers")
+    elif "servers" in path_item:
+        servers = path_item.get("servers")
+    else:
+        servers = spec.get("servers", [{"url": "/"}])
+    if not isinstance(servers, list):
+        return []
+    if not servers:
+        servers = [{"url": "/"}]
+
+    for server in servers:
+        if not isinstance(server, dict):
+            continue
+        server_url = server.get("url")
+        if (
+            not isinstance(server_url, str)
+            or DYNAMIC_TEMPLATE_PATTERN.search(server_url)
+        ):
+            continue
+        assumption = None
+        try:
+            if server_url == "":
+                resolved_server = urljoin(source_url, "/")
+                assumption = (
+                    "empty_server_url_resolved_to_document_root_origin"
+                )
+            else:
+                parsed_server = urlsplit(server_url)
+                if (
+                    parsed_server.username
+                    or parsed_server.password
+                    or parsed_server.query
+                    or parsed_server.fragment
+                ):
+                    continue
+                resolved_server = urljoin(source_url, server_url)
+            origin = _openapi_origin(resolved_server)
+            if origin not in authorized_origins:
+                continue
+            base_path = urlsplit(resolved_server).path.rstrip("/")
+        except ValueError:
+            continue
+        base_url = f"{origin}{base_path}"
+        if base_url not in bases or assumption is not None:
+            bases[base_url] = assumption
+    return list(bases.items())
+
+
+def _openapi_endpoint_records(
+    source_url: str,
+    response: FetchResult,
+    authorized_origins: set[str],
+    limit: int,
+):
+    if (
+        response.error
+        or response.redirected
+        or response.truncated
+        or response.status_code is None
+        or not 200 <= response.status_code < 300
+        or len(response.body) > MAX_OPENAPI_DOCUMENT_BYTES
+    ):
+        return None
+    loaded = _load_openapi_document(
+        response.body,
+        response.content_type,
+        source_url,
+    )
+    if loaded is None:
+        return None
+    spec, version = loaded
+    limit = min(max(int(limit), 0), MAX_OPENAPI_ENDPOINTS)
+    output = []
+    paths = spec.get("paths")
+    for raw_path, raw_path_item in paths.items():
+        if (
+            len(output) >= limit
+            or not isinstance(raw_path, str)
+            or not raw_path.startswith("/")
+            or raw_path.startswith("//")
+            or any(character in raw_path for character in "?#\\")
+        ):
+            continue
+        path_item = _resolve_openapi_ref(spec, raw_path_item)
+        if not isinstance(path_item, dict):
+            continue
+        for method in OPENAPI_METHODS:
+            if len(output) >= limit:
+                break
+            operation = _resolve_openapi_ref(spec, path_item.get(method))
+            if not isinstance(operation, dict):
+                continue
+            parameters = _openapi_parameters(spec, path_item, operation)
+            content_types, body_fields, body_required = _openapi_request_contract(
+                spec,
+                path_item,
+                operation,
+            )
+            response_content_types = _openapi_response_content_types(
+                spec,
+                operation,
+                version,
+            )
+            auth_metadata = _openapi_auth_metadata(spec, operation)
+            for base_url, server_assumption in _openapi_server_bases(
+                spec,
+                path_item,
+                operation,
+                source_url,
+                version,
+                authorized_origins,
+            ):
+                base_parts = urlsplit(base_url)
+                base_path = base_parts.path.rstrip("/")
+                endpoint_path = f"{base_path}/{raw_path.lstrip('/')}"
+                endpoint_url = f"{_openapi_origin(base_url)}{endpoint_path}"
+                is_template = bool(DYNAMIC_TEMPLATE_PATTERN.search(endpoint_path))
+                record = {
+                    "url": endpoint_url,
+                    "discovered_url": endpoint_url,
+                    "resolved_url": endpoint_url,
+                    "resolved_origin": _openapi_origin(base_url),
+                    "method": method.upper(),
+                    "path": endpoint_path,
+                    "is_api_endpoint": True,
+                    "classification": "api_endpoint",
+                    "is_template": is_template,
+                    "verification_status": "discovered",
+                    "resolution_status": "resolved",
+                    "sources": ["openapi"],
+                    "openapi_version": version,
+                    "parameters": parameters,
+                    "request_body_fields": body_fields,
+                    "request_content_types": content_types,
+                    "request_content_type": content_types[0] if content_types else None,
+                    "request_content_type_evidence": (
+                        "openapi" if content_types else None
+                    ),
+                    "request_body_required": body_required,
+                    "auth_metadata": auth_metadata,
+                    "evidence": [
+                        {
+                            "source_url": source_url,
+                            "snippet": f"{version} {method.upper()} {raw_path}",
+                        }
+                    ],
+                }
+                if response_content_types:
+                    record["response_content_types"] = response_content_types
+                if server_assumption:
+                    record["server_resolution_assumption"] = server_assumption
+                    record["evidence"][0][
+                        "server_resolution_assumption"
+                    ] = server_assumption
+                if is_template:
+                    record["template"] = endpoint_path
+                operation_id = operation.get("operationId")
+                if isinstance(operation_id, str):
+                    record["operation_id"] = operation_id[:256]
+                output.append(record)
+                if len(output) >= limit:
+                    break
+    return output
 
 
 class FileDiscovery:
@@ -733,6 +1294,7 @@ class FileDiscovery:
         gateway_target: str | None = None,
         progress_callback=None,
         wordlist_limit: int = DEFAULT_WORDLIST_LIMIT,
+        authorized_origins: list[str] | set[str] | None = None,
     ) -> dict:
         page_url = normalize_origin(target)
         is_local_target = _is_loopback_target(page_url)
@@ -752,6 +1314,18 @@ class FileDiscovery:
         if verify_endpoints and gateway_target and not _is_loopback_target(gateway_target):
             raise ValueError("Gateway endpoint verification is limited to loopback targets.")
         gateway_origin = normalize_origin(gateway_target) if verify_endpoints and gateway_target else None
+        authorized_openapi_origins = set()
+        page_origin_identity = _openapi_origin(page_url)
+        if page_origin_identity:
+            authorized_openapi_origins.add(page_origin_identity)
+        for authorized_origin in authorized_origins or []:
+            origin = _openapi_origin(normalize_origin(authorized_origin))
+            if origin:
+                authorized_openapi_origins.add(origin)
+        if gateway_origin:
+            gateway_origin_identity = _openapi_origin(gateway_origin)
+            if gateway_origin_identity:
+                authorized_openapi_origins.add(gateway_origin_identity)
         limits = httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency)
         async with httpx.AsyncClient(
             transport=self.transport,
@@ -774,6 +1348,61 @@ class FileDiscovery:
             requests_made = [0]
             requests_failed = [0]
             execution_limited = [False]
+            openapi_documents_seen = set()
+            openapi_documents_examined = 0
+            openapi_documents_parsed = 0
+            openapi_document_probe_count = 0
+            openapi_records = {}
+
+            def collect_openapi_response(url, response):
+                nonlocal openapi_documents_examined, openapi_documents_parsed
+                if (
+                    len(openapi_records) >= MAX_OPENAPI_ENDPOINTS
+                    or openapi_documents_examined >= MAX_OPENAPI_DOCUMENTS
+                    or _openapi_origin(url) not in authorized_openapi_origins
+                    or not _is_openapi_candidate(
+                        response.body,
+                        response.content_type,
+                        url,
+                    )
+                    or url in openapi_documents_seen
+                ):
+                    return
+                openapi_documents_seen.add(url)
+                openapi_documents_examined += 1
+                records = _openapi_endpoint_records(
+                    url,
+                    response,
+                    authorized_openapi_origins,
+                    MAX_OPENAPI_ENDPOINTS - len(openapi_records),
+                )
+                if records is None:
+                    return
+                openapi_documents_parsed += 1
+                for record in records:
+                    identity = (record["method"], record["url"])
+                    existing = openapi_records.get(identity)
+                    if existing is None:
+                        openapi_records[identity] = record
+                        continue
+                    for status_code, content_types in record.get(
+                        "response_content_types", {}
+                    ).items():
+                        existing_types = existing.setdefault(
+                            "response_content_types", {}
+                        )
+                        merged_types = existing_types.setdefault(status_code, [])
+                        for content_type in content_types:
+                            if content_type not in merged_types:
+                                merged_types.append(content_type)
+                    assumption = record.get("server_resolution_assumption")
+                    if assumption and not existing.get(
+                        "server_resolution_assumption"
+                    ):
+                        existing["server_resolution_assumption"] = assumption
+                    for evidence in record["evidence"]:
+                        if evidence not in existing["evidence"]:
+                            existing["evidence"].append(evidence)
 
             async def limited_fetch(url):
                 async with request_lock:
@@ -798,6 +1427,7 @@ class FileDiscovery:
                             semaphore,
                             timeout,
                         )
+                        collect_openapi_response(url, result)
                         if result.error:
                             requests_failed[0] += 1
                         return result
@@ -967,6 +1597,28 @@ class FileDiscovery:
                     "skipped",
                     "The target did not return an HTML document.",
                 )
+
+            if (
+                not is_local_target
+                and baseline.status_code is not None
+                and not baseline.error
+                and not baseline.redirected
+                and not openapi_records
+            ):
+                target_parts = urlsplit(page_url)
+                origin_root = urlunsplit(
+                    (target_parts.scheme, target_parts.netloc, "/", "", "")
+                )
+                for document_path in REMOTE_OPENAPI_DOCUMENT_PATHS:
+                    document_url = urljoin(origin_root, document_path)
+                    if document_url in openapi_documents_seen:
+                        continue
+                    requests_before_probe = requests_made[0]
+                    await limited_fetch(document_url)
+                    if requests_made[0] > requests_before_probe:
+                        openapi_document_probe_count += 1
+                    if execution_limited[0]:
+                        break
 
             async def probe_path(path):
                 url = urljoin(page_url, path)
@@ -1142,6 +1794,64 @@ class FileDiscovery:
                     if "gateway_verification" not in item["sources"]:
                         item["sources"].append("gateway_verification")
 
+        for identity, openapi_record in openapi_records.items():
+            existing = endpoints.get(identity)
+            if existing is None:
+                endpoints[identity] = openapi_record
+                continue
+            sources = existing.setdefault("sources", [])
+            if "openapi" not in sources:
+                sources.append("openapi")
+            for key in (
+                "parameters",
+                "request_body_fields",
+                "request_content_types",
+            ):
+                values = openapi_record.get(key)
+                if isinstance(values, list):
+                    merged_values = (
+                        existing.get(key)
+                        if isinstance(existing.get(key), list)
+                        else []
+                    )
+                    for value in values:
+                        if value not in merged_values:
+                            merged_values.append(value)
+                    existing[key] = merged_values
+            for key in (
+                "request_content_type",
+                "request_body_required",
+                "auth_metadata",
+                "openapi_version",
+                "operation_id",
+                "request_content_type_evidence",
+                "template",
+                "is_template",
+                "resolved_origin",
+                "resolved_url",
+                "resolution_status",
+            ):
+                value = openapi_record.get(key)
+                if value is not None and existing.get(key) is None:
+                    existing[key] = value
+            if openapi_record.get("is_template"):
+                existing["is_template"] = True
+            for status_code, content_types in openapi_record.get(
+                "response_content_types", {}
+            ).items():
+                existing_types = existing.setdefault("response_content_types", {})
+                merged_types = existing_types.setdefault(status_code, [])
+                for content_type in content_types:
+                    if content_type not in merged_types:
+                        merged_types.append(content_type)
+            assumption = openapi_record.get("server_resolution_assumption")
+            if assumption and not existing.get("server_resolution_assumption"):
+                existing["server_resolution_assumption"] = assumption
+            evidence = existing.setdefault("evidence", [])
+            for item in openapi_record["evidence"]:
+                if item not in evidence:
+                    evidence.append(item)
+
         result = {
             "target": page_url,
             "gateway_target": gateway_origin,
@@ -1159,12 +1869,20 @@ class FileDiscovery:
                 "execution_time_limit_seconds": execution_limit_seconds,
                 "execution_time_limited": execution_limited[0],
                 "javascript_endpoint_limit": MAX_JS_ENDPOINTS,
+                "openapi_documents_parsed": openapi_documents_parsed,
+                "openapi_endpoint_count": len(openapi_records),
+                "openapi_document_probe_count": openapi_document_probe_count,
             },
         }
         await self._notify(
             progress_callback,
             "File Discovery",
             "completed",
-            f"Collected {len(result['results'])} path and endpoint result(s).",
+            (
+                f"Collected {len(result['results'])} path and endpoint result(s); "
+                f"OpenAPI/Swagger parsed {openapi_documents_parsed} document(s) "
+                f"and found {len(openapi_records)} operation(s) after "
+                f"{openapi_document_probe_count} targeted probe(s)."
+            ),
         )
         return result
