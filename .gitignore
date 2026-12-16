@@ -53,6 +53,7 @@ desktop.ini
 # Logs and temporary files
 # =========================
 *.log
+discovery/kiterunner-output.txt
 *.tmp
 *.bak
 
