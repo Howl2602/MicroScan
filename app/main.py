@@ -1,5 +1,6 @@
 import asyncio
 import ast
+import ipaddress
 import json
 import os
 import re
@@ -16,6 +17,14 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.logging_config import logger
+from app.email_reports import (
+    EmailAuthenticationError,
+    EmailConfigurationError,
+    EmailDeliveryError,
+    EmailRecipientError,
+    EmailReportPayload,
+    send_gmail_report,
+)
 from discovery.file_discovery import (
     DEFAULT_WORDLIST,
     DEFAULT_WORDLIST_FILE,
@@ -257,6 +266,15 @@ def validate_target(target: str):
         return Signin.normalize_target(target)
     except LoginConfigurationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _is_loopback_request(request: Request):
+    if request.client is None:
+        return False
+    try:
+        return ipaddress.ip_address(request.client.host).is_loopback
+    except ValueError:
+        return False
 
 
 def _normalized_scope_origin(value):
@@ -4108,6 +4126,31 @@ def cancel_scan(scan_id: str):
         if task is not None and not task.done():
             task.cancel()
     return _public_scan_record(record)
+
+
+@app.post("/email/report")
+def email_report(payload: EmailReportPayload, request: Request):
+    if not _is_loopback_request(request):
+        raise HTTPException(
+            status_code=403,
+            detail="Gửi email chỉ được phép từ máy đang chạy MicroScan.",
+        )
+    try:
+        send_gmail_report(payload)
+    except EmailConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except EmailRecipientError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except EmailAuthenticationError as exc:
+        logger.warning("Gmail report email authentication failed.")
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except EmailDeliveryError as exc:
+        logger.warning("Gmail report email delivery failed.")
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {
+        "sent": True,
+        "message": "Đã gửi báo cáo thành công.",
+    }
 
 
 @app.get("/scan")

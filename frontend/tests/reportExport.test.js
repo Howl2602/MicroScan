@@ -334,7 +334,7 @@ test('findings of the same type share guidance but retain endpoint-level evidenc
   assert.ok(html.indexOf('second-private-evidence') > evidenceAppendixStart)
 })
 
-test('report overview UI uses three metrics and shows separate coverage counts when scopes differ', async () => {
+test('report overview combines findings and shows separate coverage counts when scopes differ', async () => {
   const server = await createServer({
     configFile: fileURLToPath(new URL('../vite.config.js', import.meta.url)),
     server: { middlewareMode: true },
@@ -346,26 +346,35 @@ test('report overview UI uses three metrics and shows separate coverage counts w
     const { ReportOverview } = await server.ssrLoadModule('/src/App.jsx')
     const markup = renderToStaticMarkup(createElement(ReportOverview, {
       summary: {
-        overall_conclusion: { code: 'no_vulnerabilities_detected_in_tested_scope' },
+        overall_conclusion: { code: 'potential_vulnerabilities_found' },
+        confirmed_findings: 1,
+        potential_findings: 2,
+        total_security_findings: 3,
         security_eligible_endpoint_count: 2,
         security_actually_tested_endpoint_count: 1,
         inconclusive_findings: 1,
         coverage_limitations: ['Some discovered endpoints were not actually tested.'],
       },
       target: 'https://example.test',
-      findings: [],
+      findings: [
+        { status: 'confirmed' },
+        { status: 'potential' },
+        { status: 'potential' },
+      ],
       endpointModuleAssessments: [
         { eligible: true, actually_tested: true },
         { eligible: false, actually_tested: false },
       ],
     }))
 
-    assert.match(markup, /Lỗ hổng đã xác nhận/)
-    assert.match(markup, /Lỗ hổng tiềm ẩn/)
+    assert.match(markup, /Đã phát hiện vấn đề/)
+    assert.match(markup, /Đã ghi nhận 3 vấn đề/)
+    assert.match(markup, /Phát hiện vấn đề/)
     assert.match(markup, /Phạm vi Endpoint/)
-    assert.match(markup, /aria-label="Lỗ hổng đã xác nhận"/)
-    assert.match(markup, /aria-label="Lỗ hổng tiềm ẩn"/)
+    assert.match(markup, /aria-label="Phát hiện vấn đề"/)
     assert.match(markup, /aria-label="Phạm vi Endpoint"/)
+    assert.match(markup, />3<\/h5>/)
+    assert.doesNotMatch(markup, /Lỗ hổng đã xác nhận|Lỗ hổng tiềm ẩn/)
     assert.match(markup, /Đã kiểm thử:.*1/)
     assert.match(markup, /Đủ điều kiện:.*2/)
     assert.doesNotMatch(markup, /Đã kiểm thử \/ đủ điều kiện<\/p>\s*<h5[^>]*>1 \/ 2/)

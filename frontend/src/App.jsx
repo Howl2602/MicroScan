@@ -5,7 +5,12 @@ import {
   getApiMapPath,
   getUnscannedOrigins,
 } from './apiMap.js'
-import { downloadReport, getEndpointCoveragePresentation } from './reportExport.js'
+import {
+  createReportHtml,
+  downloadReport,
+  getEndpointCoveragePresentation,
+  sanitizeReportData,
+} from './reportExport.js'
 import { localizeReportPriority, localizeReportText } from './reportLocalization.js'
 import {
   mergeScanHistorySnapshots,
@@ -36,13 +41,19 @@ import {
   TableRow,
   Chip,
   Alert,
+  Button,
   CircularProgress,
   Checkbox,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   FormControl,
   FormControlLabel,
   InputLabel,
   MenuItem,
   Select,
+  TextField,
 } from '@mui/material'
 
 const drawerWidth = 240
@@ -1895,6 +1906,11 @@ function App() {
   const [scanHistory, setScanHistory] = useState([])
   const [selectedScanId, setSelectedScanId] = useState('')
   const [reportDownloadError, setReportDownloadError] = useState('')
+  const [reportEmailError, setReportEmailError] = useState('')
+  const [reportEmailSuccess, setReportEmailSuccess] = useState('')
+  const [reportEmailSending, setReportEmailSending] = useState(false)
+  const [reportEmailDialogOpen, setReportEmailDialogOpen] = useState(false)
+  const [reportEmailRecipients, setReportEmailRecipients] = useState('')
   const [activePage, setActivePage] = useState('Dashboard')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -2495,24 +2511,26 @@ function App() {
     }
   }
 
+  const buildCurrentReport = () => ({
+    target: scanResultsTarget || target,
+    scanCount,
+    summary,
+    findings,
+    scanStages,
+    discoveryResults: scanDiscoveryResults,
+    endpointAssessments,
+    endpointModuleAssessments,
+    rateLimitAssessments,
+    bolaAssessments,
+    bolaBaselines,
+    bolaActiveTests,
+    gatewayBypass,
+    fileDiscoveryError,
+  })
+
   const handleDownloadReport = () => {
     try {
-      const report = {
-        target: scanResultsTarget || target,
-        scanCount,
-        summary,
-        findings,
-        scanStages,
-        discoveryResults: scanDiscoveryResults,
-        endpointAssessments,
-        endpointModuleAssessments,
-        rateLimitAssessments,
-        bolaAssessments,
-        bolaBaselines,
-        bolaActiveTests,
-        gatewayBypass,
-        fileDiscoveryError,
-      }
+      const report = buildCurrentReport()
       downloadReport(
         report,
         `microscan-report-${new Date().toISOString().slice(0, 10)}.html`,
@@ -2521,6 +2539,70 @@ function App() {
     } catch (caughtError) {
       console.error('Report download failed.', caughtError)
       setReportDownloadError('Không tải được báo cáo. Vui lòng thử lại.')
+    }
+  }
+
+  const handleEmailReport = async () => {
+    const recipients = reportEmailRecipients.trim()
+      ? reportEmailRecipients.split(/[,\s;]+/).filter(Boolean)
+      : []
+    if (recipients.length > 10) {
+      setReportEmailError('Tối đa 10 địa chỉ email nhận mỗi lần gửi.')
+      return
+    }
+
+    setReportEmailSending(true)
+    setReportEmailError('')
+    setReportEmailSuccess('')
+
+    try {
+      const report = sanitizeReportData(buildCurrentReport())
+      const reportSummary = report.summary ?? {}
+      const reportFindings = Array.isArray(report.findings)
+        ? report.findings.filter((finding) =>
+          finding &&
+          typeof finding === 'object' &&
+          ['confirmed', 'potential'].includes(finding.status),
+        )
+        : []
+      const response = await fetch(`${apiBaseUrl}/email/report`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          target: String(report.target ?? 'Không xác định'),
+          scan_mode: String(reportSummary.scan_mode ?? 'unknown'),
+          scan_status: String(reportSummary.scan_status ?? 'unknown'),
+          finding_count:
+            reportSummary.total_security_findings ?? reportFindings.length,
+          recipients,
+          tested_endpoints:
+            reportSummary.security_actually_tested_endpoint_count ??
+            reportSummary.tested_endpoints ??
+            0,
+          eligible_endpoints:
+            reportSummary.security_eligible_endpoint_count ??
+            reportSummary.eligible_endpoints ??
+            0,
+          report_html: createReportHtml(report),
+        }),
+      })
+      const result = await response.json()
+      if (!response.ok) {
+        throw new Error(result?.detail || `HTTP ${response.status}`)
+      }
+      setReportEmailSuccess(
+        result?.message || 'Đã gửi báo cáo thành công.',
+      )
+      setReportEmailDialogOpen(false)
+      setReportEmailRecipients('')
+    } catch (caughtError) {
+      setReportEmailError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : 'Không thể gửi báo cáo qua email.',
+      )
+    } finally {
+      setReportEmailSending(false)
     }
   }
 
@@ -3281,7 +3363,7 @@ function App() {
                 </Select>
               </FormControl>
             )}
-            <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2 }}>
+            <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mb: 2 }}>
               <Box
                 component="button"
                 type="button"
@@ -3296,12 +3378,92 @@ function App() {
               >
                 Tải báo cáo
               </Box>
+              <Box
+                component="button"
+                type="button"
+                onClick={() => {
+                  setReportEmailError('')
+                  setReportEmailSuccess('')
+                  setReportEmailRecipients('')
+                  setReportEmailDialogOpen(true)
+                }}
+                disabled={scanCount === 0 || reportEmailSending}
+                sx={{
+                  ...reportButtonStyle,
+                  mt: 0,
+                  backgroundColor:
+                    scanCount === 0 || reportEmailSending
+                      ? 'transparent'
+                      : '#0F4C75',
+                  '&:disabled': { cursor: 'not-allowed', opacity: 0.55 },
+                }}
+              >
+                {reportEmailSending ? 'Đang gửi...' : 'Gửi qua email'}
+              </Box>
             </Box>
             {reportDownloadError && (
               <Alert severity="error" sx={{ mb: 2 }}>
                 {reportDownloadError}
               </Alert>
             )}
+            {reportEmailSuccess && (
+              <Alert severity="success" sx={{ mb: 2 }}>
+                {reportEmailSuccess}
+              </Alert>
+            )}
+            <Dialog
+              open={reportEmailDialogOpen}
+              onClose={() => {
+                if (reportEmailSending) return
+                setReportEmailDialogOpen(false)
+                setReportEmailError('')
+              }}
+              fullWidth
+              maxWidth="sm"
+            >
+              <DialogTitle>Gửi báo cáo qua email</DialogTitle>
+              <DialogContent>
+                <Typography color="text.secondary" variant="body2" sx={{ mb: 1.5 }}>
+                  Nhập một hoặc nhiều địa chỉ, phân cách bằng dấu phẩy, dấu chấm phẩy
+                  hoặc xuống dòng. Để trống để gửi về Gmail đã cấu hình.
+                </Typography>
+                <TextField
+                  autoFocus
+                  fullWidth
+                  multiline
+                  minRows={2}
+                  label="Email người nhận"
+                  placeholder={'ban@example.com, nhom@example.com'}
+                  value={reportEmailRecipients}
+                  onChange={(event) => setReportEmailRecipients(event.target.value)}
+                  disabled={reportEmailSending}
+                  helperText="Tối đa 10 địa chỉ; để trống sẽ gửi cho chính bạn."
+                />
+                {reportEmailError && (
+                  <Alert severity="error" sx={{ mt: 2 }}>
+                    {reportEmailError}
+                  </Alert>
+                )}
+              </DialogContent>
+              <DialogActions>
+                <Button
+                  onClick={() => {
+                    setReportEmailDialogOpen(false)
+                    setReportEmailError('')
+                  }}
+                  disabled={reportEmailSending}
+                >
+                  Hủy
+                </Button>
+                <Button
+                  onClick={handleEmailReport}
+                  disabled={reportEmailSending}
+                  variant="contained"
+                >
+                  {reportEmailSending ? 'Đang gửi...' : 'Gửi báo cáo'}
+                </Button>
+              </DialogActions>
+            </Dialog>
             <Card>
               <CardContent>
                 <Typography color="text.secondary" variant="body2">
