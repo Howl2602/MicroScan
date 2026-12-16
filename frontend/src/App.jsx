@@ -1585,6 +1585,7 @@ export function ReportOverview({
     findings.filter((item) => item.status === 'confirmed').length
   const potential = summary.potential_findings ??
     findings.filter((item) => item.status === 'potential').length
+  const detectedFindings = confirmed + potential
   const endpointCoverageIncomplete =
     typeof discovered === 'number' && typeof tested === 'number' && tested < discovered
   const discoveryErrors = Object.values(summary.discovery_errors ?? {}).filter(
@@ -1613,8 +1614,8 @@ export function ReportOverview({
       Boolean(fileDiscoveryError)
   const conclusion = summary.overall_conclusion
   const conclusionLabels = {
-    vulnerabilities_confirmed: 'Có lỗ hổng đã xác nhận',
-    potential_vulnerabilities_found: 'Có lỗ hổng tiềm ẩn',
+    vulnerabilities_confirmed: 'Đã phát hiện vấn đề',
+    potential_vulnerabilities_found: 'Đã phát hiện vấn đề',
     scan_failed: 'Lượt quét gặp lỗi',
     scan_cancelled: 'Lượt quét đã dừng',
     inconclusive: 'Chưa đủ dữ liệu',
@@ -1622,18 +1623,18 @@ export function ReportOverview({
       'Chưa thấy vấn đề',
   }
   const conclusionSeverity =
-    conclusion?.code === 'vulnerabilities_confirmed' || conclusion?.code === 'scan_failed'
+    conclusion?.code === 'scan_failed'
       ? 'error'
-      : conclusion?.code === 'potential_vulnerabilities_found' || incomplete
+      : detectedFindings > 0 || incomplete
         ? 'warning'
         : conclusion?.code === 'no_vulnerabilities_detected_in_tested_scope'
           ? 'success'
           : 'info'
   const conclusionText = {
     vulnerabilities_confirmed:
-      `Đã xác nhận ${confirmed} lỗ hổng. Mức xác nhận áp dụng cho từng Endpoint và điều kiện kiểm thử.`,
+      `Đã ghi nhận ${detectedFindings} vấn đề trong phép thử. Xem danh sách bên dưới.`,
     potential_vulnerabilities_found:
-      `Có ${potential} lỗ hổng tiềm ẩn. Kết quả này chưa được xác nhận là lỗ hổng.`,
+      `Đã ghi nhận ${detectedFindings} vấn đề trong phép thử. Xem danh sách bên dưới.`,
     scan_failed:
       'Lượt quét gặp lỗi giữa chừng nên kết quả chưa đầy đủ.',
     scan_cancelled:
@@ -1659,16 +1660,10 @@ export function ReportOverview({
         {' '}Phạm vi: {localizeReportText(summary.scope ?? 'Chưa có thông tin.')}
       </Typography>
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 2, mt: 2 }}>
-        <Card variant="outlined" aria-label="Lỗ hổng đã xác nhận">
+        <Card variant="outlined" aria-label="Phát hiện vấn đề">
           <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
-            <Typography color="text.secondary" variant="body2">Lỗ hổng đã xác nhận</Typography>
-            <Typography variant="h5">{confirmed}</Typography>
-          </CardContent>
-        </Card>
-        <Card variant="outlined" aria-label="Lỗ hổng tiềm ẩn">
-          <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
-            <Typography color="text.secondary" variant="body2">Lỗ hổng tiềm ẩn</Typography>
-            <Typography variant="h5">{potential}</Typography>
+            <Typography color="text.secondary" variant="body2">Phát hiện vấn đề</Typography>
+            <Typography variant="h5">{detectedFindings}</Typography>
           </CardContent>
         </Card>
         <Card variant="outlined" aria-label="Phạm vi Endpoint">
