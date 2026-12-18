@@ -12,7 +12,7 @@ from app.main import app
 from module.authentication_test import AuthenticationTest
 from module.endpoint_selection import EndpointSelector
 from module.modules import Modules
-from module.pentest_report import build_pentest_report
+from module.pentest_report import _remediation_guidance, build_pentest_report
 from module.signin import LoginConfigurationError, LoginError, Signin
 
 Signin.ENV_FILE = Path(__file__).with_name(".test-env-absent")
@@ -2909,6 +2909,17 @@ class PentestReportTests(unittest.TestCase):
         self.assertTrue(finding["test_conditions"]["endpoint"])
         self.assertEqual(finding["severity_assessment_status"], "not_assessed")
         self.assertEqual(report["summary"]["total_security_findings"], 1)
+
+    def test_bola_remediation_recommends_resource_authorization_checks(self):
+        remediation = _remediation_guidance({"test_case": "active_bola_detail"})
+
+        actions = "\n".join(remediation["actions"]).lower()
+        self.assertIn("sub claim", actions)
+        self.assertIn("ownership or access permission", actions)
+        self.assertIn("identity, tenant, and authorization policy", actions)
+        self.assertIn("owner- or tenant-constrained", actions)
+        self.assertIn("unpredictability of ids", actions)
+        self.assertIn("cross-account", actions)
 
     def test_report_downgrades_confirmed_cases_with_conflict_or_incomplete_evidence(self):
         for evidence_update in (

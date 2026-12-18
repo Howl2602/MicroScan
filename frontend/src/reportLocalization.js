@@ -499,6 +499,18 @@ const reportTranslations = {
     'Xác minh chính sách truy cập dự kiến, bao gồm cả việc chia sẻ hợp lệ; nếu chính sách không cho phép truy cập đã quan sát, hãy thực thi phân quyền ở cấp đối tượng cho mọi yêu cầu tài nguyên.',
   'Verify how the server derives the caller identity from the authenticated principal.':
     'Xác minh cách máy chủ xác định danh tính người gọi từ principal đã xác thực.',
+  'Derive the requester\'s identity from the authenticated principal, for example through the sub claim in a JWT.':
+    'Xác định danh tính người gửi yêu cầu từ principal đã được xác thực, chẳng hạn thông qua claim sub trong JWT.',
+  'Check ownership or access permission for each resource before returning data.':
+    'Kiểm tra quyền sở hữu hoặc quyền truy cập đối với từng resource trước khi trả về dữ liệu.',
+  'Correlate the user\'s identity, tenant, and authorization policy with the corresponding resource information.':
+    'Đối chiếu định danh người dùng, tenant và chính sách phân quyền với thông tin tương ứng của resource.',
+  'Prefer owner- or tenant-constrained queries when they fit the data model.':
+    'Ưu tiên thực hiện truy vấn có điều kiện theo owner hoặc tenant khi phù hợp với mô hình dữ liệu.',
+  'Do not rely on the unpredictability of IDs instead of authorization checks.':
+    'Không dựa vào tính khó đoán của ID để thay thế cơ chế kiểm tra phân quyền.',
+  'Test cross-account access to verify that unauthorized access is prevented.':
+    'Kiểm thử quyền truy cập chéo giữa các tài khoản để xác minh việc ngăn chặn truy cập trái phép.',
   'Derive the caller identity from the authenticated server-side principal.':
     'Xác định danh tính người gọi từ principal đã xác thực ở phía máy chủ.',
   'Constrain resource lookups by owner, tenant, or an explicit access policy.':
