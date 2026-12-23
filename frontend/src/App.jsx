@@ -13,6 +13,7 @@ import {
 } from './reportExport.js'
 import { localizeReportPriority, localizeReportText } from './reportLocalization.js'
 import {
+  formatScanHistoryTime,
   mergeScanHistorySnapshots,
   scanHistoryChanged,
   shouldConnectToScanEvents,
@@ -3358,6 +3359,9 @@ function App() {
                   {scanHistory.map((record) => (
                     <MenuItem key={record.scan_id} value={record.scan_id}>
                       {record.target} · {getScanStatusLabel(record.status)}
+                      {formatScanHistoryTime(record.created_at)
+                        ? ` · ${formatScanHistoryTime(record.created_at)}`
+                        : ''}
                     </MenuItem>
                   ))}
                 </Select>

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  formatScanHistoryTime,
   mergeScanHistorySnapshots,
   scanHistoryChanged,
   shouldConnectToScanEvents,
@@ -19,6 +20,12 @@ const record = {
   updated_at: '2026-12-13T10:00:01+00:00',
   stages: [{ stage: 'Discovery', status: 'running' }],
 }
+
+test('scan history formats a valid creation time and ignores invalid values', () => {
+  assert.match(formatScanHistoryTime(record.created_at), /\d{2}\/\d{2}\/\d{4}/)
+  assert.equal(formatScanHistoryTime('not-a-date'), '')
+  assert.equal(formatScanHistoryTime(''), '')
+})
 
 test('scan history changes only when summary metadata changes', () => {
   assert.equal(
